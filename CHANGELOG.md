@@ -2,9 +2,13 @@
 
 Hier steht, was sich von Version zu Version ändert. Die neueste Version steht oben.
 
+## 0.13.1 (2027-01-01)
+
+Die erste öffentliche Beta, nur für Linux mit X11. Am Programm ist gegenüber 0.13.0 nichts geändert.
+
 ## 0.13.0 (2027-01-01)
 
-Die erste öffentliche Beta, nur für Linux mit X11.
+Nur zum Testen, nicht veröffentlicht.
 
 ### Neu
 

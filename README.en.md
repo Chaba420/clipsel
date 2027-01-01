@@ -114,11 +114,11 @@ Clipsel is a **beta**: it works, but has not been tried on many computers yet.
 
 You need Linux with an **X11** session. Wayland is not supported yet. `echo $XDG_SESSION_TYPE` in a terminal must print `x11`. Ubuntu 25.10 and later no longer offer an X11 session with GNOME, so Clipsel does not run there.
 
-1. Download `clipsel_0.13.0_all.deb` from the [download page](https://github.com/Chaba420/clipsel/releases/latest).
+1. Download `clipsel_0.13.1_all.deb` from the [download page](https://github.com/Chaba420/clipsel/releases/latest).
 2. Open a terminal in the folder with the file and run:
 
    ```sh
-   sudo apt install ./clipsel_0.13.0_all.deb
+   sudo apt install ./clipsel_0.13.1_all.deb
    ```
 
 3. Start Clipsel from the application menu.

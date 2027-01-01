@@ -34,7 +34,7 @@ body:
         Ganz unten in den Einstellungen steht „Angaben kopieren“, hier einfügen.
         Fehlt der Knopf (ältere Versionen): Unter Windows steht die Version in „LIES-MICH.txt“ im Programmordner, unter Linux in der Zeile `VERSION` in `clipping/__init__.py`.
         “Copy details” is at the bottom of the settings. In older versions, see “LIES-MICH.txt” (Windows) or `clipping/__init__.py` (Linux).
-      placeholder: 0.13.0
+      placeholder: 0.13.1
     validations:
       required: true
   - type: dropdown

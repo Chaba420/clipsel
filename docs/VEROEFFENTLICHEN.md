@@ -1,6 +1,6 @@
 # Eine Version veröffentlichen
 
-Checkliste für die Linux-Beta und jede spätere Version. `X.Y.Z` ist die neue Version, zum Beispiel `0.13.0`.
+Checkliste für die Linux-Beta und jede spätere Version. `X.Y.Z` ist die neue Version, zum Beispiel `0.13.1`.
 
 ## Nur vor der ersten Veröffentlichung
 
