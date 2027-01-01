@@ -312,13 +312,36 @@ class LaufwerkFehlt(Basis):
             self.assertEqual(self.warte(lambda: self.von("nachgeholt")[1:]), [{"anzahl": 1}])
 
 
-@unittest.skipIf(sys.platform == "win32" or os.geteuid() == 0, "braucht Rechte, die das Schreiben verbieten")
+def darf_schreiben(ordner: Path, an: bool) -> None:
+    if sys.platform == "win32":  # `chmod` ändert dort nichts; S-1-1-0 ist „Jeder“ in jeder Sprache
+        subprocess.run(["icacls", str(ordner), *(["/remove:d", "*S-1-1-0"] if an else ["/deny", "*S-1-1-0:(WD,AD)"])], check=True, capture_output=True)
+    else:
+        ordner.chmod(0o755 if an else 0o555)
+
+
+@unittest.skipIf(sys.platform != "win32" and os.geteuid() == 0, "braucht Rechte, die das Schreiben verbieten")
 class NurLesbarerClipOrdner(Basis):
     def test_sagt_dass_das_schreiben_verboten_ist(self) -> None:
-        clips = self.t / "clips"
-        clips.mkdir()
-        clips.chmod(0o555)
+        self.pruefe(self.t / "clips")
+
+    def test_auch_wenn_es_ihn_noch_nicht_gibt(self) -> None:
+        """Der erste Clip auf einem Computer, auf dem etwas den Ordner „Videos“ schützt."""
+        self.assertTrue(self.m._e.setze("ordner", str(self.t / "Videos" / "clips")))
+        self.pruefe(self.t / "Videos")
+
+    def pruefe(self, gesperrt: Path) -> None:
+        clips = self.m._e.ordner()
+        gesperrt.mkdir()
+        darf_schreiben(gesperrt, False)
         try:
+            if gesperrt != clips:
+                try:  # Windows übergeht das Verbot beim Anlegen von Ordnern, wenn das Konto Sicherungen zurückspielen darf, so auf GitHub
+                    (gesperrt / "probe").mkdir()
+                except PermissionError:
+                    pass
+                else:
+                    (gesperrt / "probe").rmdir()
+                    self.skipTest("dieses Konto darf trotz Verbot Ordner anlegen")
             with mock.patch.object(motormodul, "NACHHOLEN", 0.3):
                 self.m.starte()
                 self.warte(lambda: self.zustand()["gefuellt"] >= 1)
@@ -326,10 +349,10 @@ class NurLesbarerClipOrdner(Basis):
                 text = self.warte(lambda: self.von("gescheitert"))[0]["text"]
                 self.assertIn("darf Clipsel nicht schreiben", text)
                 self.assertNotIn("wieder da", text)  # der Ordner ist ja da
-                clips.chmod(0o755)
+                darf_schreiben(gesperrt, True)
                 self.warte(lambda: self.von("gespeichert"))  # wie versprochen von selbst
         finally:
-            clips.chmod(0o755)
+            darf_schreiben(gesperrt, True)
         self.assertEqual(len(list(clips.glob("*.mp4"))), 1)
 
 

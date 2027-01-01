@@ -22,6 +22,7 @@ from .ablauf import Ablauf  # noqa: E402
 from .anzeige import Anzeige  # noqa: E402
 from .bereich import waehle_bereich  # noqa: E402
 from .clipfenster import Clipfenster  # noqa: E402
+from .deinstallieren import Deinstallation  # noqa: E402
 from .hauptfenster import Hauptfenster  # noqa: E402
 from .sprache import Satz, t  # noqa: E402
 from .tasten import Tasten  # noqa: E402
@@ -33,8 +34,9 @@ class Programm(Ablauf):
 
     def __init__(self, anwendung: Gtk.Application) -> None:
         self.anwendung = anwendung
-        self._dialog: Optional[Gtk.FileChooserNative] = None
+        self._dialog: Any = None
         super().__init__()
+        self.deinstallation = Deinstallation(self)
 
     def im_hauptthread(self, f: Callable[..., None], *werte: Any) -> None:
         def einmal() -> bool:
@@ -95,6 +97,35 @@ class Programm(Ablauf):
 
     def verlasse(self) -> None:
         self.anwendung.quit()
+
+    def nachricht(self, typ: str, daten: dict[str, Any]) -> None:
+        super().nachricht(typ, daten)
+        self.deinstallation.nachricht(typ, daten)
+
+    def umgewandelt(self, art: str, daten: dict[str, Any]) -> None:
+        super().umgewandelt(art, daten)
+        self.deinstallation.auftrag_neu()
+
+    def bitte_beenden(self) -> None:
+        if self.deinstallation.laeuft():
+            self.fenster.zeige()  # dort steht, worauf es wartet; abbrechen lässt es sich in der Frage nach dem Passwort
+        else:
+            super().bitte_beenden()
+
+    def schliesse_seite(self) -> None:
+        self.clipfenster.schliesse()
+        self.anzeige.zeige(False)  # ein Klick darauf öffnete ein leeres Fenster
+        self.fenster.fenster.hide()
+        self.fenster.sicht.terminate_web_process()
+
+    def sage_zuletzt(self, text: str) -> None:
+        """Ein Fenster des Systems, denn die Seite gibt es vielleicht nicht mehr. Erst danach endet das Programm."""
+        dialog = Gtk.MessageDialog(text=NAME, secondary_text=text, message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.NONE,
+                                   window_position=Gtk.WindowPosition.CENTER)
+        dialog.add_button(t("Schließen"), Gtk.ResponseType.CLOSE)
+        dialog.connect("response", lambda *_: self.verlasse())
+        self._dialog = dialog
+        dialog.show()
 
     def autostart(self) -> Optional[bool]:
         return linuxstart.stand("autostart")

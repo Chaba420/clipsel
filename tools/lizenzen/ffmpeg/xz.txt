@@ -69,7 +69,6 @@ XZ Utils Licensing
     If you have questions, don't hesitate to ask for more information.
     The contact information is in the README file.
 
-------------------------------------------------------------------------------
 
 [https://github.com/tukaani-project/xz.git, Stand 59fe283691c0, Datei COPYING.0BSD]
 

@@ -57,7 +57,7 @@ class WorteTest(unittest.TestCase):
         self.addCleanup(sprache.stelle, "de")
         sprache.stelle("en")
         self.assertEqual(self.texte(120, aufnahme_seit=1.0), ["Open Clipsel", "Save last 2 min", "Save picture", "Stop recording",
-                                                              "Pause buffer", "Hide buffer display", "Open clips folder", None, "Quit Clipsel"])
+                                                              "Pause buffer", "Hide buffer display", "Open clip folder", None, "Quit Clipsel"])
         self.assertEqual(kurzhinweis(LAEUFT), "Clipsel: Ready")
         self.assertEqual(kurzhinweis({"puffer": "startet", "text": ""}), "Clipsel: Starting…")
 

@@ -25,7 +25,7 @@ VERZUG = 0.08  # erst so spät gilt ausbleibender Ton als Stille
 GEDULD = 0.3  # so lange wartet das Schreiben auf ein stockendes Zuhören; mit `VERZUG` bleibt es bei höchstens ein paar wiederholten Bildern je Stocken
 SPRUNG = 960  # ab 20 ms Abweichung wird aufgefüllt oder gekürzt, darunter unhörbar nachgeführt
 NACHFUEHREN = 96  # 2 ms
-LAENGSTE_STILLE = 60  # Sekunden; eine längere Lücke wird gekürzt statt gefüllt
+HAPPEN = 5  # Sekunden Stille auf einmal; eine lange Lücke geht stückweise hinaus, statt ganz im Arbeitsspeicher zu liegen
 GERAETEPROBE = 1.0
 SPERRE = 10.0  # so lange gilt das Standardgerät, wenn sich das gewünschte nicht öffnen lässt
 PEGELTAKT = 0.1  # kürzer als der Puffer von `_Geraet`, sonst ginge etwas verloren
@@ -92,16 +92,13 @@ class Zeitachse:
     def _soll(self, zeit: float) -> int:
         return round((zeit + self.versatz - self.beginn) * RATE)
 
-    def _luecke(self, zeit: float) -> int:
-        """So viele Abtastwerte fehlen bis `zeit`. Nach dem Ruhezustand wären das Stunden an Stille: Der Motor fängt dann ohnehin neu an."""
-        zu_viel = self._soll(zeit) - self.position - LAENGSTE_STILLE * RATE
-        if zu_viel > 0:
-            self.beginn += zu_viel / RATE
+    def fehlt(self, zeit: float) -> int:
+        """So viele Abtastwerte fehlen bis `zeit`. Auch nach Minuten darf davon nichts wegfallen, sonst käme ab da jeder Ton zu früh."""
         return self._soll(zeit) - self.position
 
     def paket(self, zeit: float, daten: bytes) -> bytes:
         """`zeit` gehört zum ersten Abtastwert von `daten`; das Ergebnis schließt an das bisher Ausgegebene an."""
-        abstand = self._luecke(zeit)
+        abstand = self.fehlt(zeit)
         if abstand > SPRUNG:
             daten = bytes(abstand * RAHMEN) + daten
         elif abstand < -SPRUNG:
@@ -115,7 +112,8 @@ class Zeitachse:
         return daten
 
     def stille_bis(self, zeit: float) -> bytes:
-        fehlt = max(0, self._luecke(zeit))
+        """Höchstens `HAPPEN`."""
+        fehlt = min(max(0, self.fehlt(zeit)), HAPPEN * RATE)
         self.position += fehlt
         return bytes(fehlt * RAHMEN)
 
@@ -290,6 +288,7 @@ class Geraetewahl:
         self._seit = self._naechste_probe = float("-inf")
         self._gesperrt = ("", 0.0)  # (Kennung, bis wann): da, ließ sich aber nicht öffnen
         self._gemeldet = ""
+        self.fehlt_seit: Optional[float] = None  # lesen darf es jeder Thread
 
     def hole(self, jetzt: float) -> list[Paket]:
         """Alle neuen Pakete; wirft nie, denn der Ton soll nach jedem Fehler wiederkommen."""
@@ -302,8 +301,14 @@ class Geraetewahl:
                 if self._geraet is None:
                     self._geraet, self._seit = self._oeffne_passendes(wunsch, jetzt), jetzt
                     self._gemeldet = ""
-            return self._geraet.pakete() if self._geraet is not None else []
+            if self._geraet is None:
+                return []
+            pakete = self._geraet.pakete()
+            self.fehlt_seit = None
+            return pakete
         except Exception as fehler:  # kein Gerät, abgezogen oder von einem Programm allein benutzt: später wieder
+            if self.fehlt_seit is None:
+                self.fehlt_seit = jetzt
             if str(fehler) != self._gemeldet:
                 self._gemeldet = str(fehler)
                 _log.warning("Ton %d gerade nicht verfügbar: %s", self._art, fehler)
@@ -357,6 +362,11 @@ class Tonquelle:
         """Wirkt ohne neues FFmpeg, der Puffer bleibt also voll."""
         self._geraete.wunsch, self._verstaerker.prozent = geraet, prozent
 
+    def fehlt(self) -> float:
+        """So viele Sekunden gibt es schon kein Gerät, das sich öffnen lässt. 0, solange eines läuft oder noch keines versucht ist."""
+        seit = self._geraete.fehlt_seit
+        return 0.0 if seit is None else uhr() - seit
+
     def versetze(self, sekunden: float) -> None:
         """Siehe `Zeitachse.versatz`; der Ton holt es unhörbar nach."""
         self._achse.versatz = sekunden
@@ -396,8 +406,12 @@ class Tonquelle:
                 gehoert_bis = self._gehoert_bis
                 while self._pakete:
                     zeit, daten = self._pakete.popleft()
+                    if self._achse.fehlt(zeit) > HAPPEN * RATE:
+                        if not self._sende(strom) or not self._hole_auf(zeit):
+                            return
+                        strom = b""
                     strom += self._achse.paket(zeit, self._verstaerker.wende_an(daten))
-                strom += self._achse.stille_bis(max(gehoert_bis, uhr() - GEDULD) - VERZUG)
+                strom += self._achse.stille_bis(max(gehoert_bis, uhr() - GEDULD) - VERZUG)  # fehlt mehr, folgt es in der nächsten Runde
                 if strom and not self._sende(strom):
                     return  # FFmpeg ist beendet
                 time.sleep(TAKT)
@@ -406,6 +420,14 @@ class Tonquelle:
         finally:
             self._ende.set()  # auch das Gerät loslassen
             _CloseHandle(self._pipe)
+
+    def _hole_auf(self, zeit: float) -> bool:
+        """Füllt eine lange Lücke mit Stille. Steht das Bild, nimmt FFmpeg nach gut fünf Sekunden auch keinen Ton mehr (`gfxcapture`), und
+        `_pakete` hebt nur die letzten 30 auf."""
+        while self._achse.fehlt(zeit) > HAPPEN * RATE:
+            if self._ende.is_set() or not self._sende(self._achse.stille_bis(zeit)):
+                return False
+        return True
 
     def _sende(self, daten: bytes) -> bool:
         while daten:

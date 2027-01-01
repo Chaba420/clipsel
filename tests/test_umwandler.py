@@ -21,6 +21,8 @@ from clipping.prozess import ohne_beginn
 from clipping.umwandler import Auftrag, Umwandler
 from clipping.werkbank import Werkbank
 
+from tests.test_laufwerk import darf_schreiben
+
 FFMPEG = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
 CODECS = {"mp4": ("h264", "aac"), "mkv": ("h264", "aac"), "webm": ("vp9", "opus"), "mov": ("h264", "aac"),
           "avi": ("mpeg4", "mp3"), "gif": ("gif", None), "mp3": (None, "mp3"), "m4a": (None, "aac"),
@@ -687,6 +689,7 @@ class Quellen(Basis):
         info = {"strom": True, "art": "video", "ton": True, "ton_index": 1, "video_index": 0}
         self.addCleanup(umwandler._vergisst_zeiten.cache_clear)
         for fassung, soll in (("4.4.2-0ubuntu0.22.04.1", True), ("6.1.1-3ubuntu5", True), ("n6.1", True), ("7.1.6-0+deb13u1", False), ("9.0.2-essentials_build-www.gyan.dev", False),
+                              ("n9.1-70-g8012bd6348-20261231", False),
                               ("n10.0", False), ("N-118000-gabcdef", False), ("2026-12-28-git-d65878e7c9", False)):
             with self.subTest(fassung), mock.patch.object(umwandler.subprocess, "run", return_value=mock.Mock(stdout=f"ffmpeg version {fassung} Copyright".encode())):
                 umwandler._vergisst_zeiten.cache_clear()
@@ -1193,6 +1196,22 @@ class Hoechstgroesse(Basis):
         self.assertEqual({w for w, _ in wege[2:]}, {""})  # auch der Prozessor darf mehrmals; wie oft, hängt von der Fassung von x264 ab
         self.assertGreater(wege[0][1], wege[1][1])  # am Anschlag: gleich ein kleineres Bild
 
+    def test_knapp_daneben_behaelt_jedes_bild(self) -> None:
+        """Ein kurzer Clip hat reichlich Bitrate und wurde trotzdem etwas zu groß: Er verlor dafür jedes zweite Bild."""
+        for karte, zuviel, groesse, bleibt in ((True, 1.1, 50, True), (False, 1.1, 50, True), (True, 1.5, 50, False), (True, 1.1, 1, False)):
+            plaene: list[Any] = []
+
+            def versuche(a: Auftrag, info: dict, eingabe: Any, teil: Path, laenge: float, plan: Any, weg: str, *rest: Any) -> None:
+                plaene.append(plan)
+                with open(teil, "wb") as datei:
+                    datei.truncate(int(umwandler._grenze(a) * (0.5 if len(plaene) > 1 else zuviel)))
+            self.u._nvenc = karte
+            info = {**umwandler._untersuche(self.rauschen), "breite": 1280, "hoehe": 720, "fps": 60.0}
+            with self.subTest(karte=karte, zuviel=zuviel, groesse=groesse), mock.patch.object(self.u, "_versuche", versuche):
+                self.u._begrenze(Auftrag("x", self.rauschen, self.ziel, "x", "mp4", groesse=groesse), info, [], self.t / "teil", 6.0, True)
+                self.assertEqual(len(plaene), 2)
+                self.assertEqual((plaene[1].menge == plaene[0].menge, plaene[1].bild < plaene[0].bild), (bleibt, True))
+
     def test_grenze_gilt_auch_mit_amf_und_quick_sync(self) -> None:
         for karte, folge in (("amf", (HOCH, HOCH)), ("qsv", (HOCH, HOCH)), ("amf", (WENIG,)), ("qsv", ("mitten",)), ("amf", (HOCH, "haengt"))):
             with self.subTest(f"{karte} {folge}"), mock.patch.object(umwandler, "_STILLSTAND", 0.6), \
@@ -1386,6 +1405,25 @@ class Stuecke(Basis):
                     self.assertAlmostEqual(umwandler.lies(self.wandle(format, quelle, **werte))["dauer"], soll, delta=0.08)
         for fps, tbr, rate in ((30.0, 30.0, 30.0), (10.0, 10.0, 10.0), (23.98, 23.98, 23.98), (3.0, 7.0, 14.0), (45.0, 60.0, 60.0), (45.0, 0.0, 60.0)):
             self.assertEqual(umwandler._bildrate({"fps": fps, "tbr": tbr}), rate)
+
+    def test_schnitt_in_einer_avi(self) -> None:
+        """AVI zählt nur ganze Bilder: Sprang FFmpeg für den Ton etwas davor, fehlte das erste Bild, und die anderen kamen zu früh."""
+        alt = self.t / "alt.avi"
+        ffmpeg("-i", self.gezaehlt, "-c:v", "mpeg4", "-q:v", "2", "-c:a", "libmp3lame", alt)
+        for sprung in (umwandler._SPRUNG, 0.5):
+            for tempo in umwandler.TEMPO:
+                with self.subTest(sprung=sprung, tempo=tempo), mock.patch.object(umwandler, "_SPRUNG", sprung):
+                    self.pruefe_bilder(((0.5, 1.5), (1.7, 2.3), (3.0, 4.2)), tempo, alt)
+
+    def test_kinofilm_ruckelt_nicht(self) -> None:
+        """23,976 Bilder je Sekunde heißen bei FFmpeg 23,98. Damit gerechnet lagen die Bilder nach zwei Minuten genau zwischen zweien des
+        Ergebnisses, und sekundenlang fehlte eines, und ein anderes kam doppelt."""
+        film = self.t / "film.mkv"
+        ffmpeg("-f", "lavfi", "-i", f"color=black:s=160x90:r=24000/1001:d=135,{self.BALKEN}", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", film)
+        for werte in ({"stuecke": ((0.0, 1.001), (2.002, 135.0))}, {"format": "avi"}):
+            ist = [n for _, n in self.nummern(self.wandle(werte.pop("format", "mp4"), film, **werte))]
+            spruenge = [(b - a) % 256 for a, b in zip(ist, ist[1:])]
+            self.assertLessEqual(sum(s != 1 for s in spruenge), 1, spruenge)  # einer ist der Schnitt
 
     def test_ton_auf_den_abtastwert(self) -> None:
         werte = array("h", ffmpeg("-i", self.wandle("wav", self.gezaehlt, stuecke=self.ZWEI), "-f", "s16le", "-"))
@@ -1589,7 +1627,7 @@ class Bank(unittest.TestCase):
             w.umwandeln("webm", "klein", 0, ["d2"])  # läuft schon
             self.assertEqual((arbeiter.starte.call_count, saetze), (1, ["Es gibt nichts umzuwandeln."]))
 
-    @unittest.skipIf(sys.platform == "win32" or os.geteuid() == 0, "braucht Rechte, die das Schreiben verbieten")
+    @unittest.skipIf(sys.platform != "win32" and os.geteuid() == 0, "root darf überall schreiben")
     def test_ergebnis_im_clip_ordner_wird_gesagt(self) -> None:
         with tempfile.TemporaryDirectory() as t:
             stick, clips, gesendet = Path(t) / "stick", Path(t) / "clips", []
@@ -1597,13 +1635,34 @@ class Bank(unittest.TestCase):
             clips.mkdir()
             (stick / "film.mp4").write_bytes(b"x")
             (clips / "clip.mp4").write_bytes(b"x")
-            stick.chmod(0o555)
+            darf_schreiben(stick, False)
             try:
                 w = Werkbank(mock.Mock(), lambda: clips, gesendet.append, mock.Mock(), mock.Mock())
                 w.hinzu([(p, {"art": "video", "dauer": 1.0}) for p in (stick / "film.mp4", clips / "clip.mp4")])
                 w.umwandeln("mkv", "mittel", 0, ["d1", "d2"])
             finally:
-                stick.chmod(0o755)
+                darf_schreiben(stick, True)
+            self.assertEqual([d["woanders"] for d in gesendet[-1]["dateien"]], [True, False])
+
+    def test_ordner_der_quelle_antwortet_mit_einem_fehler(self) -> None:
+        """Etwa ein Netzlaufwerk, das seit dem Hinzufügen weg ist. Die Datei bliebe sonst für immer bei „wartet“, und alle dahinter kämen nie dran."""
+        with tempfile.TemporaryDirectory() as t:
+            netz, clips, gesendet, echt = Path(t) / "netz", Path(t) / "clips", [], os.stat
+            netz.mkdir()
+            clips.mkdir()
+            for pfad in (netz / "film.mp4", clips / "clip.mp4"):
+                pfad.write_bytes(b"x")
+
+            def stat(pfad: Any, *a: Any, **k: Any) -> os.stat_result:
+                if str(pfad).startswith(str(netz)):
+                    raise OSError(errno.EACCES, "nicht mehr da", str(pfad), 64)  # ERROR_NETNAME_DELETED; unter Linux darf man dort nicht mehr hinein
+                return echt(pfad, *a, **k)
+            w = Werkbank(mock.Mock(), lambda: clips, gesendet.append, mock.Mock(), mock.Mock())
+            w.hinzu([(p, {"art": "video", "dauer": 1.0}) for p in (netz / "film.mp4", clips / "clip.mp4")])
+            shutil.rmtree(netz)
+            with mock.patch("os.stat", stat):
+                w.umwandeln("mkv", "mittel", 0, ["d1", "d2"])
+            self.assertEqual(w._arbeiter.starte.call_count, 2)
             self.assertEqual([d["woanders"] for d in gesendet[-1]["dateien"]], [True, False])
 
     def test_scheitern_meldet_sich(self) -> None:

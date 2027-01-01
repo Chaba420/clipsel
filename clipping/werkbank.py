@@ -1,12 +1,11 @@
 """Dateiliste zum Umwandeln, laufender Schnitt und laufendes Zusammenfügen; prüft alles, was die Seite schickt. Nur im Hauptthread benutzen."""
 from __future__ import annotations
 
-import math
 import os
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
-from . import umwandler, verbinden, verwalten
+from . import ebenen, speicherplatz, umwandler, verbinden, verwalten
 from .sprache import Satz, t
 from .umwandler import Auftrag, Umwandler
 
@@ -15,6 +14,7 @@ KUERZESTER = 0.1  # Sekunden
 _GENAU = 1e-6  # die Seite rechnet mit Brüchen, 0,3 - 0,2 ist dort weniger als 0,1
 
 Gelesen = tuple[Path, Optional[dict[str, Any]]]
+Eigen = tuple[float, int, Optional[tuple[float, float, float]]]  # wie in `Auftrag.eigen`
 
 
 def lies_alle(pfade: Iterable[str]) -> list[Gelesen]:
@@ -24,7 +24,8 @@ def lies_alle(pfade: Iterable[str]) -> list[Gelesen]:
 
 
 def _zahl(wert: Any) -> Optional[float]:
-    if isinstance(wert, bool) or not isinstance(wert, (int, float)) or not math.isfinite(wert):
+    # der Vergleich schließt auch NaN, Unendlich und Ganzzahlen aus, die in keine Kommazahl passen
+    if isinstance(wert, bool) or not isinstance(wert, (int, float)) or not abs(wert) <= 1e12:
         return None
     return float(wert)
 
@@ -46,20 +47,37 @@ def _groesse_geht(groesse: Any, format: Any) -> bool:
     return groesse in umwandler.GROESSE and (not groesse or format in umwandler.MIT_GROESSE)
 
 
-def _stuecke(roh: Any, anfang: float, ende: float) -> Optional[tuple[tuple[float, float], ...]]:
-    """Mehrere Stücke in zeitlicher Folge zwischen `anfang` und `ende`; None, wenn etwas daran nicht stimmt."""
+def _lies_eigen(roh: Any) -> Optional[Eigen]:
+    """`[Tempo, Lautstärke, Zoom oder null]` eines Stücks; None, wenn etwas daran nicht stimmt."""
+    if not isinstance(roh, list) or len(roh) != 3 or not (roh[2] is None or isinstance(roh[2], list)):
+        return None
+    tempo, laut, *zoom = map(_zahl, roh[:2] + (roh[2] or []))
+    if tempo is None or laut is None or None in zoom or not umwandler.eigen_geht(tempo, laut, None if roh[2] is None else zoom):
+        return None
+    return tempo, round(laut), (zoom[0], zoom[1], zoom[2]) if zoom else None
+
+
+def _stuecke(roh: Any, eigen: Any, anfang: float, ende: float) -> Optional[tuple[tuple[tuple[float, float], ...], tuple[Eigen, ...]]]:
+    """Mehrere Stücke in zeitlicher Folge zwischen `anfang` und `ende` und dazu, was für jedes einzeln gilt (leer: nichts);
+    None, wenn etwas daran nicht stimmt."""
     if not isinstance(roh, list) or not 0 < len(roh) <= umwandler.MEISTE_STUECKE:
         return None
-    stuecke, zuletzt = [], anfang
-    for paar in roh:
+    if eigen is not None and (not isinstance(eigen, list) or len(eigen) != len(roh)):
+        return None
+    stuecke: list[tuple[float, float]] = []
+    dazu: list[Eigen] = []
+    zuletzt = anfang
+    for i, paar in enumerate(roh):
         von, bis = map(_zahl, paar) if isinstance(paar, list) and len(paar) == 2 else (None, None)
-        if von is None or bis is None or von < zuletzt or bis - von < KUERZESTER - _GENAU or bis > ende:
+        seines = (1.0, 100, None) if eigen is None else _lies_eigen(eigen[i])
+        if von is None or bis is None or von < zuletzt or bis - von < KUERZESTER - _GENAU or bis > ende or seines is None:
             return None
-        if stuecke and von - zuletzt < _GENAU:  # ohne Lücke gibt es nichts zu schneiden
-            von = stuecke.pop()[0]
+        if stuecke and von - zuletzt < _GENAU and dazu[-1] == seines:  # ohne Lücke gibt es nichts zu schneiden
+            von, _ = stuecke.pop()[0], dazu.pop()
         stuecke.append((von, bis))
+        dazu.append(seines)
         zuletzt = bis
-    return tuple(stuecke)
+    return tuple(stuecke), tuple(dazu) if eigen is not None else ()
 
 
 class Werkbank:
@@ -113,7 +131,9 @@ class Werkbank:
                 continue
             d.update(zustand="wartet", anteil=0.0, text="", ergebnis=None, auftrag=self._nummer("a"), ziel=ziel)
             quelle: Path = d["pfad"]
-            ordner = quelle.parent if os.access(quelle.parent, os.W_OK) else self._clip_ordner()
+            # `os.access` sagt unter Windows immer ja, und `Path.is_dir` wirft, wenn ein Netzlaufwerk inzwischen weg ist
+            darf = os.path.isdir(quelle.parent) and speicherplatz.beschreibbar(quelle.parent)
+            ordner = quelle.parent if darf else self._clip_ordner()
             d["woanders"] = ordner != quelle.parent  # dann nennt die Seite den Ort, auch wenn es der Clip-Ordner ist
             self._arbeiter.starte(Auftrag(id=d["auftrag"], quelle=quelle, ordner=ordner, stamm=verwalten.kuerze(ordner, quelle.stem), format=format,
                                           qualitaet=qualitaet, groesse=int(groesse), wasserzeichen=zeichen))
@@ -143,17 +163,19 @@ class Werkbank:
         quelle = Path(str(daten.get("pfad")))
         anfang, ende, laut = (_zahl(daten.get(n)) for n in ("anfang", "ende", "lautstaerke"))
         format, ausschnitt, groesse = daten.get("format"), daten.get("ausschnitt"), daten.get("groesse", 0)
-        tempo, lage, blende, stuecke = daten.get("tempo", 1), _lage(daten), daten.get("blende", False), None  # schickt die Seite nur, wenn benutzt
+        tempo, lage, blende, geprueft = daten.get("tempo", 1), _lage(daten), daten.get("blende", False), None  # schickt die Seite nur, wenn benutzt
         stimmen = tuple(_zahl(daten.get(n, 100)) for n in ("computer", "mikrofon"))  # nur bei Clips mit einzelnen Tonspuren
+        texte = ebenen.lies(daten.get("texte", []))
         if anfang is not None and ende is not None:
-            stuecke = _stuecke(daten.get("stuecke", [[anfang, ende]]), anfang, ende)
+            geprueft = _stuecke(daten.get("stuecke", [[anfang, ende]]), daten.get("eigen"), anfang, ende)
         if (not self.ist_clip(quelle) or anfang is None or ende is None or laut is None or anfang < 0
-                or stuecke is None or _zahl(tempo) not in umwandler.TEMPO or not 0 <= laut <= 150
+                or geprueft is None or texte is None or _zahl(tempo) not in umwandler.TEMPO or not 0 <= laut <= 150
                 or format not in umwandler.VIDEO + umwandler.TON or ausschnitt not in umwandler.AUSSCHNITT
                 or not _groesse_geht(groesse, format) or lage is None or not isinstance(blende, bool)
                 or any(s is None or not 0 <= s <= 150 for s in stimmen)):
             self._toast(t("Dieser Clip lässt sich so nicht speichern."))
             return
+        stuecke, eigen = geprueft
         einzeln = (round(stimmen[0]), round(stimmen[1])) if "computer" in daten or "mikrofon" in daten else None
         self._kopieren = daten.get("kopieren") is True
         self._schnitt = {"pfad": str(quelle), "zustand": "wartet", "anteil": 0.0, "text": "", "ergebnis": None,
@@ -162,8 +184,8 @@ class Werkbank:
         self._arbeiter.starte(Auftrag(id=self._schnitt["auftrag"], quelle=quelle, ordner=self._clip_ordner(),
                                       stamm=verwalten.kuerze(self._clip_ordner(), quelle.stem, t(" (bearbeitet)")), format=str(format), qualitaet="beste",
                                       anfang=stuecke[0][0], ende=stuecke[-1][1], ausschnitt=str(ausschnitt), lautstaerke=round(laut),
-                                      groesse=int(groesse), stuecke=stuecke if len(stuecke) > 1 else (), tempo=float(tempo),
-                                      lage=lage, blende=blende, stimmen=einzeln, wasserzeichen=self._wasserzeichen()))
+                                      groesse=int(groesse), stuecke=stuecke if len(stuecke) > 1 or eigen else (), tempo=float(tempo), eigen=eigen,
+                                      lage=lage, blende=blende, stimmen=einzeln, wasserzeichen=self._wasserzeichen(), texte=texte))
 
     def brich_schnitt_ab(self) -> None:
         if self._schnitt and self._schnitt["zustand"] in BESCHAEFTIGT:
@@ -197,14 +219,16 @@ class Werkbank:
         quelle, zeit, ausschnitt = Path(str(daten.get("pfad"))), _zahl(daten.get("zeit")), daten.get("ausschnitt")
         if self._standbild is not None:
             return  # ein Doppelklick soll keine zwei Bilder anlegen
-        lage = _lage(daten)
-        if not self.ist_clip(quelle) or zeit is None or zeit < 0 or ausschnitt not in umwandler.AUSSCHNITT or lage is None:
+        lage, eigen, texte = _lage(daten), _lies_eigen([1, 100, daten.get("zoom")]), ebenen.lies(daten.get("texte", []))
+        if (not self.ist_clip(quelle) or eigen is None or texte is None or zeit is None or zeit < 0
+                or ausschnitt not in umwandler.AUSSCHNITT or lage is None):
             self._toast(t("Dieses Bild lässt sich nicht speichern."))
             return
         ordner = self._clip_ordner()
         self._standbild = self._nummer("b")
         self._arbeiter.halte_fest(Auftrag(id=self._standbild, quelle=quelle, ordner=ordner, stamm=verwalten.kuerze(ordner, quelle.stem, t(" (Bild)")),
-                                          format="png", anfang=zeit, ausschnitt=str(ausschnitt), lage=lage))
+                                          format="png", anfang=zeit, ausschnitt=str(ausschnitt), lage=lage, texte=texte,
+                                          eigen=(eigen,) if eigen[2] else ()))
 
     # ---- Meldungen des Umwandlers ----
 

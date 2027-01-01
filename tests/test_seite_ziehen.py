@@ -86,7 +86,8 @@ class Hinausziehen(unittest.TestCase):
         self.maus("Released", *self.zieh(1, 4))  # ein wenig gewackelt
         self.assertEqual([self.zuege(), self.js("offen()")], [[], True])
         self.js("App.empfange({ typ: 'gehe', seite: 'clips' })")
-        self.maus("Released", *self.zieh(1, 20))  # losgelassen, bevor Python so weit war: Es fängt dann keinen Zug an
+        # eine andere Karte, an derselben Stelle wäre es so schnell ein Doppelklick
+        self.maus("Released", *self.zieh(2, 20))  # losgelassen, bevor Python so weit war: Es fängt dann keinen Zug an
         self.js("App.empfange({ typ: 'gezogen' })")
         self.assertEqual([len(self.zuege()), self.js("offen()")], [1, True])
 

@@ -71,8 +71,11 @@ class Tonvorsprung(unittest.TestCase):
         bild = (f"color=s=320x180:r=60,realtime,setpts='(time(0)-{beginn:.6f})/TB',"
                 f"drawbox=c=white:t=fill:enable='gte(t,{BLITZ})'[bild]")
         befehl = ["ffmpeg", "-v", "error", "-stats_period", "0.2", "-progress", str(stand)]
+        schlange = sys.platform != "win32" and aufnahme.warteschlange_da()
         for rohr in rohre:
-            befehl += ["-thread_queue_size", "1024", "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-probesize", "32", "-i", rohr.name]
+            # Vor FFmpeg 7.0 zählt die Warteschlange noch, 9.1 lehnt sie bei Eingaben ab. Unter Windows lässt `strom.py` sie weg
+            befehl += ["-thread_queue_size", "1024"] if schlange else []
+            befehl += ["-f", "s16le", "-ar", str(RATE), "-ac", "2", "-probesize", "32", "-i", rohr.name]
         befehl += ["-filter_complex", bild, "-map", "[bild]"]
         befehl += aufnahme.tonteil(0, [100] * len(spaet), len(spaet) == 2, "alimiter=level=0:limit=1:latency=1" if len(spaet) == 2 else "")
         p = subprocess.Popen(befehl + aufnahme.kodieren("libx264", 60) + ["-tune", "zerolatency"] + aufnahme.stueckausgabe(ordner, True),

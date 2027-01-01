@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from .aufnahme import sichere
 from .sprache import Satz
 
 _log = logging.getLogger(__name__)
@@ -119,10 +120,8 @@ class Sterne:
         teil = self._datei.with_suffix(".teil")
         try:
             self._datei.parent.mkdir(parents=True, exist_ok=True)
-            with open(teil, "w", encoding="utf-8") as f:
-                json.dump(sorted(self._marken), f)
-                f.flush()
-                os.fsync(f.fileno())  # sonst kann nach einem Stromausfall eine leere Datei dastehen
+            teil.write_text(json.dumps(sorted(self._marken)), "utf-8")
+            sichere(teil)  # sonst kann nach einem Stromausfall eine leere Datei dastehen
             os.replace(teil, self._datei)
         except OSError as fehler:
             _log.warning("Sterne nicht gespeichert: %s", fehler)

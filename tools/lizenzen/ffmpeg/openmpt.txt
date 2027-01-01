@@ -1,4 +1,4 @@
-[https://github.com/OpenMPT/openmpt.git, Stand 6c0a06bc2a3b, Datei LICENSE]
+[https://github.com/OpenMPT/openmpt.git, Stand 816a028e2c5c, Datei LICENSE]
 
 Copyright (c) 2004-2026, OpenMPT Project Developers and Contributors
 Copyright (c) 1997-2003, Olivier Lapicque

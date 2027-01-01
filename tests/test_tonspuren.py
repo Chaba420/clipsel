@@ -4,6 +4,7 @@ Der Computerton ist ein tiefer Ton am Anfang jeder Sekunde, zugleich mit einem w
 """
 import cmath
 import json
+import math
 import re
 import subprocess
 import tempfile
@@ -229,7 +230,7 @@ class Erkennen(unittest.TestCase):
                 self.assertEqual({c["name"]: c["einzeln"] for c in bib.liste(ordner / "clips")}, {"Clip": True, "fremd": False})
             # Eine ältere Fassung versteht nur Zahlen und liest den Rest neu; umgekehrt gelten ihre Zahlen weiter
             werte = json.loads((ordner / "vorschau.json").read_text("utf-8"))
-            self.assertEqual(sorted(type(w).__name__ for w in werte.values()), ["float", "list"])
+            self.assertEqual(sorted(type(w).__name__ for m, w in werte.items() if m != "fps"), ["float", "list"])
             for kaputt in ([4.0], [4.0, "x"], [4.0, 0], ["a", True], [True, True], [-1, True], None):
                 (ordner / "vorschau.json").write_text(json.dumps({"a" * 24: kaputt}), "utf-8")
                 self.assertEqual(Bibliothek(ordner / "vorschau")._dauer, {}, kaputt)
@@ -364,6 +365,82 @@ class Gleichzeitig(unittest.TestCase):
         self.assertEqual(aufnahme.tonteil(1, [100, 100], False, grenze, ""),
                          ["-filter_complex", "[1:a]asetpts=PTS+0.3/TB,asplit=1[ton0];[2:a]asetpts=PTS+0.3/TB,asplit=1[ton1];"
                           f"[ton0][ton1]amix=inputs=2:normalize=0:weights=1 1,{grenze}[ton]", "-map", "[ton]"])
+
+
+# Wie eine Stimme: Obertöne mit wandernder Grundfrequenz in Silben, dazwischen Ruhe. Das Modell hält sie dafür, und sie klingt an keiner Stelle
+# wie an einer anderen
+_TON = "2*PI*(140*t+6*sin(2*PI*0.7*t))"
+STIMME = "0.25*sqrt(max(0,sin(2*PI*1.5*t)))*(" + "+".join(f"sin({k}*{_TON})/{k}" for k in range(1, 16)) + ")"
+
+
+@unittest.skipUnless(aufnahme.rauschfilter_da(), "FFmpeg ohne arnndn")
+class Rauschfilter(unittest.TestCase):
+    """Der Filter gibt alles später aus, als er es bekommt, und sagt es niemandem. Ohne Ausgleich käme die Stimme zu spät."""
+
+    def nimm_auf(self, rein: str, beide: bool, rate: int = 48000, geraet: str = "anull", welle: str = STIMME, laut: int = 100) -> list[array]:
+        """Je Spur ihr Ton von null an, wie ihn `tonteil` dem Encoder gibt."""
+        eingaenge = ["-f", "lavfi", "-i", "aevalsrc='0.1*sin(2*PI*400*t)|0.1*sin(2*PI*400*t)':s=48000:d=4:n=960"] if beide else []
+        stimme = Path(_ordner.name) / f"{rate}-{hash(welle)}.wav"
+        if not stimme.exists():  # das Ausrechnen dauert länger als alles andere
+            ffmpeg("-f", "lavfi", "-i", f"aevalsrc='{welle}|{welle}':s={rate}:d=4", "-c:a", "pcm_f32le", stimme)
+        eingaenge += ["-f", "lavfi", "-i", f"amovie={aufnahme.maskiere(stimme)},{geraet}"]
+        with tempfile.TemporaryDirectory() as t:
+            ziel = Path(t) / "ton.mkv"
+            ffmpeg("-copyts", *eingaenge, *aufnahme.tonteil(0, [100, laut] if beide else [laut], beide, rein=rein), "-ar", "48000", "-c:a", "pcm_f32le", ziel)
+            return [array("f", ffmpeg("-copyts", "-i", ziel, "-map", f"0:a:{spur}", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-f", "f32le", "-"))
+                    for spur in range(3 if beide else 1)]
+
+    def versatz(self, ohne: array, mit: array, ab: float) -> float:
+        """Um so viele Millisekunden liegt dieselbe Stelle mit dem Filter später."""
+        von, n = round(ab * 48000), 9600
+        x = ohne[von:von + n]
+
+        def gleich(um: int) -> float:
+            y = mit[von + um:von + um + n]
+            return math.sumprod(x, y) / math.sqrt(math.sumprod(x, x) * math.sumprod(y, y) + 1e-9)
+        bester = max(range(-960, 961, 8), key=gleich)
+        self.assertGreater(gleich(bester), 0.9)  # sonst verglichen wir zwei verschiedene Stellen
+        return bester / 48
+
+    def test_stimme_bleibt_an_ihrem_platz(self) -> None:
+        faelle = [(beide, rate, geraet) for beide in (False, True) for rate, geraet in (
+            (48000, "anull"), (44100, "anull"), (48000, "volume=0:enable='lt(t,1)'"), (48000, "asetpts=PTS+0.035/TB"))]
+        for beide, rate, geraet in faelle:
+            with self.subTest(beide=beide, rate=rate, geraet=geraet):
+                ohne, mit = (self.nimm_auf(rein, beide, rate, geraet) for rein in ("", aufnahme.rauschfilter()))
+                for spur in (0, 2) if beide else (0,):
+                    for ab in (1.75, 3.05):  # mitten in einer Silbe; im Ablaufplan liegt alles 0,3 s später
+                        self.assertLess(abs(self.versatz(ohne[spur], mit[spur], ab)), 0.5, (spur, ab))
+                if beide:
+                    lang = min(len(ohne[1]), len(mit[1]))
+                    self.assertAlmostEqual(lang, len(ohne[1]), delta=480)
+                    self.assertTrue(ohne[1][:lang] == mit[1][:lang], "der Computerton bleibt unberührt")
+                    self.assertEqual(len({len(s) for s in mit}), 1)
+                    self.assertLess(max(abs(alles - pc - mikrofon) for alles, pc, mikrofon in zip(*mit)), 1e-5)
+
+    def test_haeppchen_sind_immer_voll(self) -> None:
+        """Der Filter liest immer 480 Abtastwerte. Bekäme er am Ende weniger, läse er fremden Speicher: FFmpeg stürzte ab oder gab Unsinn aus."""
+        rein = aufnahme.rauschfilter().replace("arnndn", "ashowinfo,arnndn")
+        for beide in (False, True):
+            for rate, n in ((48000, 24001), (48000, 1), (44100, 22050), (96000, 47999)):
+                with self.subTest(beide=beide, rate=rate, n=n):
+                    ton = ["-f", "lavfi", "-i", f"aevalsrc='0.1*sin(t)|0':s={rate}:n=441,atrim=end_sample={n}"] * (1 + beide)
+                    meldung = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-copyts", *ton, *aufnahme.tonteil(0, [100] * (1 + beide), rein=rein),
+                                              "-f", "null", "-"], check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=30).stderr.decode("utf-8", "replace")
+                    self.assertEqual(set(re.findall(r" fmt:\S+ .*? rate:\d+ nb_samples:\d+", meldung)),
+                                     {" fmt:fltp channels:2 chlayout:stereo rate:48000 nb_samples:480"})
+
+    def test_rauschen_geht_stimme_bleibt(self) -> None:
+        for laut, staerke_ in ((100, 1.0), (200, 1.0), (200, 0.1), (100, 2.0)):  # unter Windows steckt die Lautstärke schon im Eingang
+            with self.subTest(laut=laut, staerke=staerke_):
+                welle = f"{staerke_}*({STIMME}+0.05*(random(0)-0.5))"
+                ohne, mit = (self.nimm_auf(rein, True, welle=welle, laut=laut)[2] for rein in ("", aufnahme.rauschfilter()))
+
+                def pegel(ton: array, ab: float) -> float:
+                    teil = ton[round(ab * 48000):round((ab + 0.1) * 48000)]
+                    return 10 * math.log10(math.sumprod(teil, teil) / len(teil) + 1e-12)
+                self.assertAlmostEqual(pegel(mit, 3.07), pegel(ohne, 3.07), delta=1.5)  # in der Silbe
+                self.assertLess(pegel(mit, 2.84), pegel(ohne, 2.84) - 10)  # in der Ruhe davor
 
 
 if __name__ == "__main__":

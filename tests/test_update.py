@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,8 @@ PROXY = ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", 
 class Server:
     """Antwortet auf jede Anfrage gleich und merkt sich, was ankam."""
 
-    def __init__(self, fall: unittest.TestCase, status: int = 200, inhalt: bytes = b"", kopf: Any = (), warte: float = 0.0) -> None:
+    def __init__(self, fall: unittest.TestCase, status: int = 200, inhalt: bytes = b"", kopf: Any = (), warte: float = 0.0,
+                 ausweis: Any = None, tropfen: float = 0.0) -> None:
         anfragen: list = []
         self.anfragen = anfragen
         frei = threading.Event()
@@ -42,7 +44,10 @@ class Server:
                         self.send_header(name, wert)
                     self.send_header("Content-Length", str(len(inhalt)))
                     self.end_headers()
-                    self.wfile.write(inhalt)
+                    for i in range(len(inhalt) if tropfen else 0):
+                        self.wfile.write(inhalt[i:i + 1])
+                        frei.wait(tropfen)
+                    self.wfile.write(b"" if tropfen else inhalt)
                 except OSError:
                     pass  # der Frager ist schon weg
 
@@ -51,15 +56,27 @@ class Server:
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Antwort)
         server.daemon_threads, server.block_on_close = True, False
+        server.handle_error = lambda *_: None  # type: ignore[method-assign]  # eine abgelehnte Verbindung ist hier kein Fehler
+        if ausweis:
+            zusammen = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            zusammen.load_cert_chain(ausweis)
+            server.socket = zusammen.wrap_socket(server.socket, server_side=True)
         threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
-        self.adresse = f"http://127.0.0.1:{server.server_port}/neueste"
+        self.adresse = f"{'https://localhost' if ausweis else 'http://127.0.0.1'}:{server.server_port}/neueste"  # auf diesen Namen lautet der Ausweis
         fall.addCleanup(server.server_close)
         fall.addCleanup(server.shutdown)
         fall.addCleanup(frei.set)
 
 
-def version(text: str) -> bytes:
-    return json.dumps({"tag_name": text, "html_url": "fremd", "name": "egal"}).encode()
+def version(text: str, *dateien: str) -> bytes:
+    namen = dateien or ("clipsel_all.deb", "Clipsel-Setup.exe")
+    return json.dumps({"tag_name": text, "html_url": "fremd", "name": "egal", "assets": [{"name": n, "browser_download_url": "fremd"} for n in namen]}).encode()
+
+
+def fremder_ausweis() -> Any:
+    """Zertifikat und Schlüssel für „localhost“ aus den Tests von Python, von niemandem beglaubigt. None: nicht mitinstalliert."""
+    datei = Path(os.__file__).parent / "test/certdata/keycert.pem"
+    return datei if datei.is_file() else None
 
 
 def ohne_proxy(fall: unittest.TestCase) -> None:
@@ -76,7 +93,6 @@ def freier_port() -> int:
         return s.getsockname()[1]
 
 
-@unittest.skipIf(sys.platform == "win32", "die Suche nach Updates gibt es nur unter Linux")
 class Suche(unittest.TestCase):
     def setUp(self) -> None:
         ohne_proxy(self)
@@ -106,10 +122,26 @@ class Suche(unittest.TestCase):
     def test_keine_verbindung(self) -> None:
         self.assertEqual(update.suche(f"http://127.0.0.1:{freier_port()}/"), ("offline", None))
 
+    @unittest.skipUnless(fremder_ausweis(), "Python kam ohne seine Tests")
+    def test_zertifikat_wird_geprueft(self) -> None:
+        """Ein Server, den niemand beglaubigt, erfährt nichts und wird nicht gehört, auch nicht nach einer Weiterleitung."""
+        fremd = Server(self, inhalt=version("v9.0.0"), ausweis=fremder_ausweis())
+        self.assertTrue(fremd.adresse.startswith("https:"))
+        with self.assertLogs("clipping.update", "WARNING"):
+            self.assertEqual(update.suche(fremd.adresse), ("offline", None))
+            self.assertEqual(self.frage(status=302, kopf=(("Location", fremd.adresse),)), ("offline", None))  # auf https geht es also weiter
+        self.assertEqual(fremd.anfragen, [])
+
     def test_zeitgrenze(self) -> None:
         server = Server(self, inhalt=version("v9.0.0"), warte=30)
         beginn = time.monotonic()
         self.assertEqual(update.suche(server.adresse, frist=0.5), ("stumm", None))
+        self.assertLess(time.monotonic() - beginn, 5)
+
+    def test_server_der_troepfelt(self) -> None:
+        server = Server(self, inhalt=version("v9.0.0") + b" " * 1000, tropfen=0.05)
+        beginn = time.monotonic()
+        self.assertEqual(update.suche(server.adresse, frist=1), ("stumm", None))
         self.assertLess(time.monotonic() - beginn, 5)
 
     def test_mitgeschickt_wird_nur_das_noetige(self) -> None:
@@ -134,9 +166,84 @@ class Suche(unittest.TestCase):
         self.assertEqual((update.API.split("/", 2)[2], update.SEITE.split("/", 2)[2]),
                          ("api.github.com/repos/Chaba420/clipsel/releases/latest", "github.com/Chaba420/clipsel/releases/latest"))
         self.assertTrue(update.API.startswith("https:") and update.SEITE.startswith("https:"))
+
+
+class Seite(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "nur unter Linux")
+    def test_browser(self) -> None:
         with mock.patch("webbrowser.open", return_value=True) as oeffne:
             self.assertTrue(update.oeffne_seite())
         oeffne.assert_called_once_with(update.SEITE)
+
+    @unittest.skipUnless(sys.platform == "win32", "nur unter Windows")
+    def test_browser_unter_windows(self) -> None:
+        with mock.patch("os.startfile") as oeffne:
+            self.assertTrue(update.oeffne_seite())
+            oeffne.side_effect = OSError
+            with self.assertLogs("clipping.update", "WARNING"):
+                self.assertFalse(update.oeffne_seite())
+        self.assertEqual(oeffne.call_args.args, (update.SEITE, "open"))
+        self.assertTrue(Path(oeffne.call_args.kwargs["cwd"]).is_dir())
+        self.assertFalse(WURZEL.is_relative_to(oeffne.call_args.kwargs["cwd"]))  # sonst hielte der Browser den Programmordner fest
+
+
+class NurFuerLinux(unittest.TestCase):
+    """Eine Version ohne Datei für Windows ist dort kein Update, unter Linux schon."""
+
+    def frage(self, system: str, inhalt: bytes) -> tuple:
+        with mock.patch("sys.platform", system), mock.patch("clipping.update._hole", return_value=(200, inhalt)), mock.patch("clipping.update.VERSION", "0.9.0"):
+            return update._frage("", 1)
+
+    def test_dateien(self) -> None:
+        for dateien, zustand in ((("clipsel_1.0.0_all.deb", "SHA256SUMS.txt"), "woanders"), (("Clipsel-Setup.exe",), "neu"),
+                                 (("a.deb", "Clipsel-Windows.zip"), "neu"), (("clipsel-setup.exe.txt",), "woanders")):
+            self.assertEqual(self.frage("win32", version("v1.0.0", *dateien)), (zustand, "1.0.0"), dateien)
+            self.assertEqual(self.frage("linux", version("v1.0.0", *dateien)), ("neu", "1.0.0"), dateien)
+        self.assertEqual(self.frage("win32", version("v0.9.0", "a.deb")), ("aktuell", None))
+
+    def test_ohne_brauchbare_liste(self) -> None:
+        self.assertEqual(self.frage("win32", b'{"tag_name": "v1.0.0", "assets": []}'), ("woanders", "1.0.0"))
+        for liste in (b"", b', "assets": null', b', "assets": [1]', b', "assets": [{}]', b', "assets": [{"name": []}]'):
+            self.assertEqual(self.frage("win32", b'{"tag_name": "v1.0.0"' + liste + b"}"), ("stumm", None), liste)
+
+    def test_die_namen_stimmen(self) -> None:
+        bau = (WURZEL / "tools/windows_paket.py").read_text("utf-8")
+        for name in update.FUER_WINDOWS:
+            self.assertIn('f"{NAME}' + name.removeprefix("Clipsel") + '"', bau)
+
+
+@unittest.skipUnless(sys.platform == "win32", "nur unter Windows")
+class WinHttp(unittest.TestCase):
+    def test_hoert_selbst_auf(self) -> None:
+        """Auch wenn niemand mehr auf die Antwort wartet, bleibt keine Verbindung offen."""
+        from clipping.windows import netz
+
+        server = Server(self, inhalt=b" " * 2000, tropfen=0.05)
+        beginn = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            netz.hole(server.adresse, update.KOPF, 1, 9999)
+        self.assertLess(time.monotonic() - beginn, 5)
+
+    def test_hoechstens_so_viel(self) -> None:
+        from clipping.windows import netz
+
+        self.assertEqual(netz.hole(Server(self, inhalt=b"x" * 300_000).adresse, update.KOPF, 10, 200_000), (200, b"x" * 200_001))
+        self.assertEqual(netz.hole(Server(self, inhalt=b"x" * 300_000).adresse, update.KOPF, 10, 300_000), (200, b"x" * 300_000))
+
+    def test_abgebrochene_antwort(self) -> None:
+        for antwort in (b"", b"Unsinn\r\n\r\n", b'HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n{"tag'):
+            with socket.create_server(("127.0.0.1", 0)) as server:
+                def bediene() -> None:
+                    while True:
+                        try:
+                            kanal = server.accept()[0]
+                        except OSError:
+                            return
+                        with kanal:
+                            kanal.recv(4096)
+                            kanal.sendall(antwort)
+                threading.Thread(target=bediene, daemon=True).start()
+                self.assertEqual(update.suche(f"http://127.0.0.1:{server.getsockname()[1]}/"), ("stumm", None), antwort)
 
 
 class Ereignis(unittest.TestCase):
@@ -147,9 +254,6 @@ class Ereignis(unittest.TestCase):
         self.a.fenster = mock.Mock(sende=self.gesendet.append)
         self.a.im_hauptthread = lambda f, *werte: f(*werte)
         self.a.toast = mock.Mock()
-        moeglich = mock.patch("clipping.update.MOEGLICH", True)
-        moeglich.start()
-        self.addCleanup(moeglich.stop)
 
     def bereit(self) -> None:
         for name in ("tasten", "sende_stand", "werkbank", "klein", "zeige_einstellungen", "lade_clips", "sammle_angaben"):
@@ -159,17 +263,6 @@ class Ereignis(unittest.TestCase):
     def test_zeile_erst_mit_dem_stand(self) -> None:
         self.bereit()
         self.assertEqual([n["update"] for n in self.gesendet], [{"zustand": "bereit", "version": None}])
-
-    def test_unter_windows_gibt_es_das_nicht(self) -> None:
-        """Keine Zeile auf der Seite, und die Ereignisse tun nichts."""
-        with mock.patch("clipping.update.MOEGLICH", False), mock.patch("clipping.ablauf.update.suche") as suche, \
-                mock.patch("clipping.ablauf.update.oeffne_seite") as oeffne, mock.patch("clipping.ablauf.threading.Thread") as thread:
-            self.bereit()
-            self.a.nachricht("update_suchen", {})
-            self.a.nachricht("update_seite", {})
-        for nie in (suche, oeffne, thread, self.a.toast):
-            nie.assert_not_called()
-        self.assertEqual(self.gesendet, [])
 
     def test_nachrichten(self) -> None:
         self.assertEqual(pruefe_nachricht('{"typ": "update_suchen", "adresse": "fremd"}'), ("update_suchen", {}))
@@ -224,13 +317,15 @@ class Ereignis(unittest.TestCase):
                     aufrufe.append(f"{name}:{k.attr}")
                 if isinstance(k, (ast.Import, ast.ImportFrom)):
                     geholt = [a.name for a in k.names] + [getattr(k, "module", None) or ""]
-                    if any(g.split(".")[0] in ("urllib", "http", "socket", "ssl", "webbrowser") and g != "urllib.parse" for g in geholt):
+                    if any(g.split(".")[0] in ("urllib", "http", "socket", "ssl", "webbrowser", "netz") and g != "urllib.parse" for g in geholt):
                         netz.add(name)
         self.assertEqual(sorted(aufrufe), ["ablauf.py:suche", "ablauf.py:suche_update"])
         self.assertEqual(netz, {"update.py"})
+        winhttp = {d.name for d in (WURZEL / "clipping").rglob("*.py") if re.search("winhttp|wininet|urlmon|ws2_32", d.read_text("utf-8"), re.I)}
+        self.assertEqual(winhttp, {"netz.py"})
 
     def test_beim_start_wird_nichts_geladen(self) -> None:
-        code = "import sys, clipping.ablauf; print([m for m in ('urllib.request', 'http.client', 'ssl', 'webbrowser') if m in sys.modules])"
+        code = "import sys, clipping.ablauf; print([m for m in ('urllib.request', 'http.client', 'ssl', 'webbrowser', 'clipping.windows.netz') if m in sys.modules])"
         lauf = subprocess.run([sys.executable, "-c", code], cwd=WURZEL, capture_output=True, text=True, timeout=60)
         self.assertEqual((lauf.returncode, lauf.stdout.strip()), (0, "[]"), lauf.stderr)
 

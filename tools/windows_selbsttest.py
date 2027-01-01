@@ -356,7 +356,7 @@ def main(argumente: list[str]) -> int:
     if "--ohne-anzeige" not in argumente and lauf.ziel.is_file():
         # mit vollem Pfad: Sonst suchte Windows ihn zuerst im aktuellen Ordner, etwa in „Downloads“
         explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
-        subprocess.Popen(f'"{explorer}" /select,"{lauf.ziel}"')
+        subprocess.Popen(f'"{explorer}" /select,"{lauf.ziel}"', cwd=explorer.parent)  # im Programmordner gestartet, hielte er ihn fest
         print("Sie ist im Explorer markiert.")
     _kernel("CloseHandle", w.BOOL, w.HANDLE)(sperre)
     return 0

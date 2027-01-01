@@ -11,6 +11,27 @@
   };
   const setze = (e, wert) => { if (e.textContent !== wert) e.textContent = wert; };
   const seite = document.getElementById('seite-bearbeiten');
+  const SYMBOLE = {
+    teilen: 'M12,3v18M8,7H4v10h4M16,7h4v10h-4', entfernen: 'M4,7h16M9,7V4h6v3M6,7l1 13h10l1-13', holen: 'M12,5v14M5,12h14',
+    anfang: 'M9,4H5v16h4M20,12h-9M15,8l-4 4 4 4', ende: 'M15,4h4v16h-4M4,12h9M9,8l4 4-4 4',
+    start: 'M6,5v14M18,6l-8 6 8 6z', davor: 'M14,6l-6 6 6 6', danach: 'M10,6l6 6-6 6', spielen: 'M8,5l11 7-11 7z', pause: 'M8,6v12M16,6v12',
+    kopieren: 'M9,9h11v11H9zM5,15H4V4h11v1', zurueck: 'M8,5L4,9l4 4M4,9h10a5.5 5.5 0 0 1 0 11H9', wieder: 'M16,5l4 4-4 4M20,9H10a5.5 5.5 0 0 0 0 11h5',
+  };
+  // Ein Knopf der Werkzeugzeile: Symbol und Text. Im schmalen Fenster und mit `nurSymbol` bleibt nur das Symbol zu sehen,
+  // deshalb steht der Text auch in `aria-label` und die Taste im `title`.
+  const werkzeug = (ziel, symbol, text, titel, nurSymbol = false) => {
+    const k = neu('button', 'b' + (nurSymbol ? ' q nur-symbol' : ''), '', ziel);
+    k.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>';
+    neu('span', '', '', k);
+    beschrifte(k, symbol, text, titel);
+    return k;
+  };
+  const beschrifte = (k, symbol, text, titel) => {
+    k.querySelector('path').setAttribute('d', SYMBOLE[symbol] || symbol);
+    setze(k.lastChild, text);
+    k.setAttribute('aria-label', text);
+    k.title = titel;
+  };
   // Zeiten werden in ganzen Zehntelsekunden gerechnet, damit 0,1-Schritte nicht driften.
   const ABSTAND = 5;
   // Teilen geht genau an der Abspielposition, dort zählen auch Bruchteile (ganze Millisekunden).
@@ -24,17 +45,26 @@
     const z = Math.round(zehntel);
     return z < 600 ? App.zahl(z / 10, 1) + ' s' : App.zeit(Math.floor(z / 10)) + App.zahl(z % 10 / 10, 1).slice(1);
   };
+  // „0:12,04“ für die Abspielposition
+  const genau = (sekunden) => {
+    const h = Math.floor(sekunden * 100 + 0.01);
+    return App.zeit(Math.floor(h / 100)) + App.zahl(h % 100 / 100, 2).slice(1);
+  };
 
   const kopf = neu('div', 'abspielkopf', '', seite);
   const zurueck = neu('button', 'b q verweis', t('Zurück zu den Clips'), kopf);
   const titel = neu('h1', '', '', kopf);
+  const standbild = neu('button', 'b q verweis', t('Bild speichern'), kopf);
+  standbild.title = t('Speichert das gezeigte Bild als PNG im Clip-Ordner');
+  const zuruecksetzen = neu('button', 'b q verweis', t('Alles zurücksetzen'), kopf);
+  // Im breiten Fenster: links die Bühne, rechts die Wahlen, darunter über beide die Werkzeuge und ganz unten die Zeitleiste
   const spalten = neu('div', 'spalten', '', seite);
 
   const links = neu('section', 'schnitt', '', spalten);
   links.setAttribute('aria-label', t('Vorschau und Schnitt'));
-  links.tabIndex = -1;  // nimmt den Fokus bei einem Klick ins Bild, sonst gingen T, Entf und Strg+Z danach ins Leere
+  links.tabIndex = -1;  // nimmt den Fokus beim Öffnen und bei einem Klick ins Bild
   const buehne = neu('div', 'vorschaubuehne', '', links);
-  const video = neu('video', '', '', buehne);
+  const video = neu('video', '', '', neu('div', 'bildrahmen', '', buehne));  // der Rahmen schneidet ab, was beim Zoom übersteht
   video.preload = 'auto';
   video.playsInline = true;
   video.disablePictureInPicture = true;
@@ -42,72 +72,87 @@
   const zeichenRahmen = neu('div', 'zeichenrahmen', '', buehne), zeichen = neu('img', '', '', zeichenRahmen);
   zeichen.src = 'wasserzeichen.png';
   zeichen.alt = '';  // die Einstellung sagt, was es ist; hier zählt nur, wo es steht
-  // Nur zu sehen, wenn neben dem Ausschnitt noch Bild übrig ist
-  const lageFeld = neu('div', 'lage', '', links);
-  const lageSchild = neu('label', '', '', lageFeld);
-  neu('span', '', t('Ausschnitt verschieben'), lageSchild);
-  const lage = neu('input', 'regler', '', lageSchild);
-  lage.type = 'range';
-  const zurMitte = neu('button', 'b q verweis', t('Zur Mitte'), lageFeld);
-  const stoerung = neu('p', 'leise stoerung', t('Dieser Clip lässt sich hier nicht abspielen. Im Clip-Ordner kannst du ihn mit einem anderen Programm öffnen.'), links);
-  const leiste = neu('div', 'leiste', '', links);
-  const spielen = neu('button', 'b spielen', t('Abspielen'), leiste);
-  // Die Griffe liegen neben der Leiste, nicht in ihr: Dort schnitte sie `overflow` am Anschlag halb ab, und Vorleseprogramme
-  // kennen in einem Regler keine weiteren. In dieser Reihenfolge kommt auch Tab an ihnen vorbei.
-  const bahn = neu('div', 'bahn', '', leiste);
-  const griffe = [neu('div', 'griff anfang', '', bahn)];
-  const spur = neu('div', 'spur', '', bahn);
-  griffe.push(neu('div', 'griff ende', '', bahn));
+  const stoerung = neu('p', 'leise stoerung', t('Dieser Clip lässt sich hier nicht abspielen. Im Clip-Ordner kannst du ihn mit einem anderen Programm öffnen.'), buehne);
+
+  // Alle Knöpfe sind immer da und höchstens gesperrt, damit nichts verrutscht
+  const werkzeuge = neu('div', 'werkzeuge', '', spalten);
+  werkzeuge.setAttribute('role', 'group');
+  werkzeuge.setAttribute('aria-label', t('Werkzeuge'));
+  const schneiden = neu('div', '', '', werkzeuge), abspielen = neu('div', '', '', werkzeuge), rechtsAussen = neu('div', '', '', werkzeuge);
+  const teilen = werkzeug(schneiden, 'teilen', t('Teilen'), t('Teilt den Clip an der Abspielposition, damit du ein Stück daraus entfernen kannst (Taste T)'));
+  const entfernen = werkzeug(schneiden, 'entfernen', t('Entfernen'), '');
+  const anfangHier = werkzeug(schneiden, 'anfang', t('Anfang hier'), t('Der neue Clip beginnt an der Abspielposition (Taste I)'));
+  const endeHier = werkzeug(schneiden, 'ende', t('Ende hier'), t('Der neue Clip endet an der Abspielposition (Taste O)'));
+  const zumAnfang = werkzeug(abspielen, 'start', t('Zum Anfang'), t('Zum Anfang'), true);
+  const bildDavor = werkzeug(abspielen, 'davor', t('Ein Bild zurück'), t('Ein Bild zurück (Komma)'), true);
+  const spielen = werkzeug(abspielen, 'spielen', t('Abspielen'), t('Abspielen (Leertaste)'));
+  const bildDanach = werkzeug(abspielen, 'danach', t('Ein Bild vor'), t('Ein Bild vor (Punkt)'), true);
+  const zeitFeld = neu('span', 'zeit', '', abspielen), jetztFeld = neu('b', '', '', zeitFeld), ganzFeld = neu('span', 'leise', '', zeitFeld);
+  const rueckgaengig = werkzeug(rechtsAussen, 'zurueck', t('Rückgängig'), t('Nimmt die letzte Änderung zurück (Strg+Z)'), true);
+  const wiederholen = werkzeug(rechtsAussen, 'wieder', t('Wiederholen'), t('Stellt die zurückgenommene Änderung wieder her (Strg+Y)'), true);
+  entfernen.classList.add('entfernen');
+  spielen.classList.add('spielen');
+  const zoomOrt = neu('div', 'zoomort', '', rechtsAussen);  // füllt zeitleiste.js
+  const hilfsansage = neu('span', 'nur-vorlesen', '', werkzeuge);
+  hilfsansage.setAttribute('role', 'status');
+
+  // Die Zeitleiste: Im rollenden Rahmen liegt ein Blatt, das mit dem Zoom breiter wird. Alles darin rechnet in Prozent, zoomen und
+  // ziehen regelt zeitleiste.js. Die Griffe liegen neben der Spur, nicht in ihr: Dort schnitte sie `overflow` am Anschlag halb ab, und
+  // Vorleseprogramme kennen in einem Regler keine weiteren. In dieser Reihenfolge kommt auch Tab an ihnen vorbei.
+  const bahn = neu('div', 'bahn', '', spalten);
+  const innen = neu('div', 'innen', '', neu('div', 'blatt', '', neu('div', 'rahmen', '', bahn)));
+  const griffe = [neu('div', 'griff anfang', '', innen)];
+  const spur = neu('div', 'spur', '', innen);
+  griffe.push(neu('div', 'griff ende', '', innen));
   griffe.forEach((g, i) => {
     g.tabIndex = 0;
     g.setAttribute('role', 'slider');
     g.setAttribute('aria-label', i ? t('Ende') : t('Anfang'));
     g.setAttribute('aria-valuemin', '0');
   });
-  const streifen = neu('div', 'streifen', '', spur);
-  streifen.setAttribute('aria-hidden', 'true');
   spur.tabIndex = 0;
   spur.setAttribute('role', 'slider');
   spur.setAttribute('aria-label', t('Abspielposition'));
   spur.setAttribute('aria-valuemin', '0');
   const auswahl = neu('div', 'auswahl', '', spur), stuecke = neu('div', 'stuecke', '', spur), zeiger = neu('div', 'zeiger', '', spur);
-  const dauerFeld = neu('span', 'auswahldauer', '', leiste);
-  dauerFeld.title = t('So lang wird der neue Clip');
-  const grenzen = neu('div', 'grenzen', '', links);
-  // `satz` nennt die Grenze mit ihrer Zeit. Vorn steht der Knopf links von der Zeit, hinten rechts.
-  const baueGrenze = (griff, hierText, satz) => {
-    const feld = neu('div', '', '', grenzen);
-    const hier = neu('button', 'b', hierText, feld), wert = neu('span', '', '', feld);
-    if (griff !== griffe[0]) feld.prepend(wert);
-    return { satz, wert, griff, hier };
-  };
-  const vorn = baueGrenze(griffe[0], t('Anfang hier'), (zeit) => t('Anfang: {zeit}', { zeit })), hinten = baueGrenze(griffe[1], t('Ende hier'), (zeit) => t('Ende: {zeit}', { zeit }));
-  // Alles für mehrere Stücke außer „Hier teilen“ erscheint erst nach dem ersten Teilen.
-  const werkzeuge = neu('div', 'werkzeuge', '', links);
-  const teilen = neu('button', 'b', t('Hier teilen'), werkzeuge);
-  teilen.title = t('Teilt den Clip an der Abspielposition, damit du ein Stück daraus entfernen kannst (Taste T)');
-  const entfernen = neu('button', 'b', t('Stück entfernen'), werkzeuge);
-  const rueckgaengig = neu('button', 'b', t('Rückgängig'), werkzeuge);
-  rueckgaengig.title = t('Nimmt die letzte Änderung zurück (Strg+Z)');
-  const zuruecksetzen = neu('button', 'b q verweis', t('Alles zurücksetzen'), werkzeuge);
-  const standbild = neu('button', 'b q verweis standbild', t('Bild speichern'), werkzeuge);
-  standbild.title = t('Speichert das gezeigte Bild als PNG im Clip-Ordner');
-  const hilfe = neu('p', 'leise grund hilfe', '', links);
-  hilfe.setAttribute('role', 'status');
-  const blendFeld = neu('div', 'blende', '', links);
-  const blendSchild = neu('div', '', '', blendFeld);
-  const blendName = neu('span', '', t('Weich ein- und ausblenden'), blendSchild), blendSatz = neu('span', 'leise', t('Bild und Ton. Du siehst und hörst es erst im fertigen Clip.'), blendSchild);
-  blendName.id = 'blend-name';
-  blendSatz.id = 'blend-satz';
-  const blende = neu('button', 'schalter', '', blendFeld);
-  blende.setAttribute('role', 'switch');
-  blende.setAttribute('aria-labelledby', blendName.id);
-  blende.setAttribute('aria-describedby', blendSatz.id);
+  // `satz` nennt die Grenze mit ihrer Zeit
+  const vorn = { griff: griffe[0], hier: anfangHier, satz: (zeit) => t('Anfang: {zeit}', { zeit }) };
+  const hinten = { griff: griffe[1], hier: endeHier, satz: (zeit) => t('Ende: {zeit}', { zeit }) };
 
   const rechts = neu('section', 'wahlen', '', spalten);
   rechts.setAttribute('aria-label', t('Einstellungen für diesen Clip'));
-  const gruppe = (ueberschrift, klasse, werte, beiWahl) => {
-    const feld = neu('div', '', '', rechts);
+  const reiterzeile = neu('div', 'reiter', '', rechts);
+  reiterzeile.setAttribute('role', 'tablist');
+  reiterzeile.setAttribute('aria-label', t('Einstellungen für diesen Clip'));
+  const reiter = [['bild', t('Bild')], ['text', t('Text')], ['stueck', t('Stück')], ['ton', t('Ton')], ['ausgabe', t('Ausgabe')]].map(([name, text]) => {
+    const knopf = neu('button', 'b q', text, reiterzeile), tafel = neu('div', 'tafel', '', rechts);
+    knopf.id = 'reiter-' + name;
+    knopf.setAttribute('role', 'tab');
+    knopf.setAttribute('aria-controls', tafel.id = 'tafel-' + name);
+    tafel.setAttribute('role', 'tabpanel');
+    tafel.setAttribute('aria-labelledby', knopf.id);
+    knopf.addEventListener('click', () => zeigeReiter(name));
+    return { name, knopf, tafel };
+  });
+  const zeigeReiter = (name) => {
+    for (const r of reiter) {
+      r.tafel.hidden = r.name !== name;
+      r.knopf.setAttribute('aria-selected', String(r.name === name));
+      r.knopf.tabIndex = r.name === name ? 0 : -1;
+    }
+  };
+  reiterzeile.addEventListener('keydown', (e) => {
+    const i = reiter.findIndex((r) => r.knopf === e.target), n = reiter.length;
+    const ziel = { ArrowLeft: (i + n - 1) % n, ArrowRight: (i + 1) % n, Home: 0, End: n - 1 }[e.key];
+    if (i < 0 || ziel === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    zeigeReiter(reiter[ziel].name);
+    reiter[ziel].knopf.focus();
+  });
+  const [bildTafel, textTafel, stueckTafel, tonTafel, ausgabeTafel] = reiter.map((r) => r.tafel);
+  zeigeReiter('bild');
+  const gruppe = (ziel, ueberschrift, klasse, werte, beiWahl) => {
+    const feld = neu('div', '', '', ziel);
     neu('h2', '', ueberschrift, feld);
     const reihe = neu('div', klasse, '', feld);
     reihe.setAttribute('role', 'group');
@@ -120,10 +165,30 @@
     });
     return { feld, knoepfe };
   };
-  const ausschnitte = gruppe(t('Ausschnitt'), 'wahl zwei', [['original', t('Original')], ['quadrat', t('Quadrat')], ['hochkant', t('Hochkant 9:16')], ['klassisch', t('Klassisch 4:3')]],
+  const ausschnitte = gruppe(bildTafel, t('Ausschnitt'), 'wahl zwei', [['original', t('Original')], ['quadrat', t('Quadrat')], ['hochkant', t('Hochkant 9:16')], ['klassisch', t('Klassisch 4:3')]],
     (w) => aendere(() => { wahl.ausschnitt = w; }));
   const ohneBild = neu('p', 'leise grund', '', ausschnitte.feld);
-  const lautFeld = neu('div', '', '', rechts);
+  // Nur zu sehen, wenn neben dem Ausschnitt noch Bild übrig ist
+  const lageFeld = neu('div', 'lage', '', ausschnitte.feld);
+  const lageSchild = neu('label', '', '', lageFeld);
+  neu('span', '', t('Ausschnitt verschieben'), lageSchild);
+  const lage = neu('input', 'regler', '', lageSchild);
+  lage.type = 'range';
+  const zurMitte = neu('button', 'b q verweis', t('Zur Mitte'), lageFeld);
+  const blendFeld = neu('div', '', '', bildTafel), blendZeile = neu('div', 'blende', '', blendFeld);
+  const blendName = neu('span', '', t('Weich ein- und ausblenden'), blendZeile), blende = neu('button', 'schalter', '', blendZeile);
+  const blendSatz = neu('p', 'leise grund', t('Bild und Ton. Du siehst und hörst es erst im fertigen Clip.'), blendFeld);
+  blendName.id = 'blend-name';
+  blendSatz.id = 'blend-satz';
+  blende.setAttribute('role', 'switch');
+  blende.setAttribute('aria-labelledby', blendName.id);
+  blende.setAttribute('aria-describedby', blendSatz.id);
+  const textOrt = neu('div', 'textort', '', textTafel);  // füllt ebenen.js
+
+  const hilfe = neu('p', 'leise grund hilfe', '', stueckTafel);
+  const stueckOrt = neu('div', 'stueckort', '', stueckTafel);  // füllt stueck.js
+
+  const lautFeld = neu('div', '', '', tonTafel);
   // `satz` nennt den Ton mit seiner Lautstärke, `stumm` steht bei null
   const baueLaut = (name, klasse, satz, stumm) => {
     const schild = neu('label', 'lautschild' + klasse, '', lautFeld);
@@ -147,20 +212,21 @@
   const nurMischung = neu('p', 'leise grund', t('In der Vorschau hörst du beides noch wie aufgenommen. Deine Änderung hörst du im fertigen Clip.'), lautFeld);
   zuLaut.id = 'laut-zu-laut';
   nurMischung.id = 'laut-nur-mischung';
-  const tempi = gruppe(t('Tempo'), 'wahl vier', [['0.5', App.zahl(0.5, 1) + '×'], ['1', '1×'], ['1.5', App.zahl(1.5, 1) + '×'], ['2', '2×']], (w) => aendere(() => { wahl.tempo = Number(w); }));
-  const formate = gruppe(t('Speichern als'), 'wahl', [...HAEUFIG, ...WEITERE], (w) => aendere(() => { wahl.format = w; }));
+
+  const formate = gruppe(ausgabeTafel, t('Speichern als'), 'wahl', [...HAEUFIG, ...WEITERE], (w) => aendere(() => { wahl.format = w; }));
   const langsam = neu('p', 'leise grund', t('WebM ist klein, das Speichern dauert länger.'), formate.feld);
   const anderes = neu('button', 'b q verweis anderes', '', formate.feld);
 
-  const groessen = gruppe(t('Größe'), 'wahl vier', Object.entries(App.GROESSEN), (w) => aendere(() => { wahl.groesse = Number(w); }));
+  const groessen = gruppe(ausgabeTafel, t('Größe'), 'wahl vier', Object.entries(App.GROESSEN), (w) => aendere(() => { wahl.groesse = Number(w); }));
   const groessenGrund = neu('p', 'leise grund', '', groessen.feld);
+  neu('p', 'leise grund', t('Das Original bleibt immer erhalten.'), ausgabeTafel);
 
   const unten = neu('div', 'speichern', '', rechts);
   unten.tabIndex = -1;  // nimmt den Fokus auf, solange die Knöpfe gesperrt sind; nicht „Abbrechen“, das träfe ein zweites Enter
   new ResizeObserver(() => { if (unten.offsetHeight) document.documentElement.style.setProperty('--speichern', unten.offsetHeight + 'px'); }).observe(unten);
-  const reihe = neu('div', 'knopfreihe', '', unten);
-  const speichern = neu('button', 'b p', t('Neuen Clip speichern'), reihe);
-  const speichernKopieren = neu('button', 'b', t('Speichern und kopieren'), reihe);
+  // „MP4 · 14,6 s · ohne Grenze“
+  const fassung = neu('div', 'fassung', '', unten), formatFeld = neu('span', '', '', fassung), dauerFeld = neu('span', 'auswahldauer', '', fassung), grenzFeld = neu('span', '', '', fassung);
+  dauerFeld.title = t('So lang wird der neue Clip');
   const lauf = neu('div', 'lauf', '', unten);
   const balken = neu('div', 'balken', '', lauf);
   balken.setAttribute('role', 'progressbar');
@@ -174,19 +240,26 @@
   ansage.setAttribute('role', 'status');
   const abbrechen = neu('button', 'b', t('Abbrechen'), meldezeile);
   const kopieren = neu('button', 'b', t('Kopieren'), meldezeile);
-  neu('p', 'leise grund', t('Das Original bleibt immer erhalten.'), unten);
+  const reihe = neu('div', 'knopfreihe', '', unten);
+  const speichern = neu('button', 'b p', t('Neuen Clip speichern'), reihe);
+  const speichernKopieren = werkzeug(reihe, 'kopieren', t('Speichern und kopieren'), t('Speichern und kopieren'));
+  speichernKopieren.classList.add('kopiert');
 
   let offen = null;    // pfad des bearbeiteten Clips
   let wunsch = null;   // pfad, der geöffnet wird, sobald er in der Liste steht
-  // { anfang, ende, max (Zehntel), teile, frueher, tempo, ausschnitt, lage, blende, lautstaerke, computer, mikrofon, format, groesse (MB) }
+  // { anfang, ende, max (Zehntel), teile, frueher, spaeter, ausschnitt, lage, blende, lautstaerke, computer, mikrofon, format, groesse (MB) }
   // computer und mikrofon zählen statt lautstaerke, wenn der Clip beide Töne auch einzeln hat.
   // lage: 0 ist ganz links oder oben, 0.5 die Mitte, 1 ganz rechts oder unten.
-  // teile: [{ von, bis, weg }] über den ganzen Clip, lückenlos; Anfang und Ende begrenzen sie nur. frueher: die Stände davor.
+  // teile: [{ von, bis, weg, tempo, laut, zoom }] über den ganzen Clip, lückenlos; Anfang und Ende begrenzen sie nur. Die letzten drei
+  // füllt stueck.js, nur was vom Üblichen abweicht: 1, 100 %, keiner ([x, y, Faktor]).
+  // frueher: die Stände davor, spaeter: die zurückgenommenen, der nächste zuletzt.
   let wahl = null;
   // Was man an einem Clip ändern kann, so wie er beim ersten Öffnen dasteht
-  const frisch = (max) => ({ anfang: 0, ende: max, teile: [{ von: 0, bis: max, weg: false }], tempo: 1, ausschnitt: 'original', lage: 0.5, blende: false, lautstaerke: 100, computer: 100, mikrofon: 100, format: 'mp4', groesse: 0 });
-  // Der Stand davon als Text, für Rückgängig, Zurücksetzen und das Merken
-  const abbild = () => { const { max, frueher, ...rest } = wahl; return JSON.stringify(rest); };
+  const frisch = (max) => ({ anfang: 0, ende: max, teile: [{ von: 0, bis: max, weg: false }], ausschnitt: 'original', lage: 0.5, blende: false, lautstaerke: 100, computer: 100, mikrofon: 100, format: 'mp4', groesse: 0, texte: [] });
+  // Der Stand davon als Text, für Rückgängig, Wiederholen, Zurücksetzen und das Merken
+  const abbild = () => { const { max, frueher, spaeter, ...rest } = wahl; return JSON.stringify(rest); };
+  // Hier hängen sich zeitleiste.js, stueck.js und ebenen.js ein
+  const haken = { zeichnen: [], zeit: [], senden: [], standbild: [], zu: [] };  // zu: Der Clip wird geschlossen, seine Datei muss frei sein
   const geaendert = () => abbild() !== JSON.stringify(frisch(wahl.max));
   // pfad -> { wahl, zeit } der geänderten Clips, bis das Programm endet, auch über das Neuladen für eine andere Sprache
   const gemerkt = new Map(JSON.parse(App.gemerkt('schnitte') || '[]'));
@@ -195,26 +268,35 @@
   let bild = 0;        // laufende requestAnimationFrame-Nummer
   let alleFormate = false;
   let gesendet = 0;    // sperrt die Knöpfe, bis Python den Stand meldet
+  let veraltet = '';   // „Gespeichert als …“, nachdem weiter geändert wurde
   const finde = (pfad) => (App.stand.clips || []).find((c) => c.pfad === pfad);
   const beschaeftigt = (s) => !!s && (s.zustand === 'wartet' || s.zustand === 'laeuft');
 
   // Die Stücke zwischen Anfang und Ende
   const sichtbare = () => wahl.teile.map((s) => ({ ...s, teil: s, von: Math.max(s.von, wahl.anfang), bis: Math.min(s.bis, wahl.ende) })).filter((s) => s.bis > s.von);
-  // Was im neuen Clip bleibt: Nachbarn zusammengelegt, Splitter an den Grenzen weggelassen
+  const gleich = (a, b) => ['tempo', 'laut', 'zoom'].every((n) => JSON.stringify(a[n]) === JSON.stringify(b[n]));
+  // Was im neuen Clip bleibt, je [von, bis, Stück]: gleiche Nachbarn zusammengelegt, Splitter an den Grenzen weggelassen
   const behalten = () => {
     const aus = [];
-    for (const { von, bis, weg } of sichtbare()) {
+    for (const { von, bis, weg, teil } of sichtbare()) {
       const davor = aus[aus.length - 1];
       if (weg) continue;
-      if (davor && davor[1] === von) davor[1] = bis; else aus.push([von, bis]);
+      if (davor && davor[1] === von && gleich(davor[2], teil)) davor[1] = bis; else aus.push([von, bis, teil]);
     }
     return aus.filter(([von, bis]) => bis - von >= 1);
   };
-  const summe = () => behalten().reduce((s, [von, bis]) => s + bis - von, 0);
+  // Zehntel, die nach dem Tempo je Stück übrig bleiben
+  const summe = () => behalten().reduce((s, [von, bis, { tempo = 1 }]) => s + (bis - von) / tempo, 0);
+  const dauerNeu = () => summe() / 10;  // Sekunden
   // Das Stück unter dem Zeiger; genau auf einer Teilung ist es das rechte. Der Browser rundet Zeiten ein wenig.
   const stelle = (sekunden) => {
     const alle = sichtbare(), t = sekunden * 10 + 0.02;
     return t < wahl.anfang || t > wahl.ende + 0.04 ? -1 : Math.min(alle.length - 1, alle.findIndex((s, i) => t < s.bis || i === alle.length - 1));
+  };
+  // Das Stück, das für die Vorschau dort zählt: außerhalb von Anfang und Ende das nächste
+  const teilBei = (sekunden) => {
+    const alle = sichtbare(), i = stelle(sekunden);
+    return alle[i >= 0 ? i : sekunden * 10 < wahl.anfang ? 0 : alle.length - 1].teil;
   };
 
   const VERHAELTNIS = { quadrat: [1, 1], hochkant: [9, 16], klassisch: [4, 3] };
@@ -256,7 +338,7 @@
 
   let gezeigt = '';  // damit beim Abspielen nur gezeichnet wird, was sich ändert
   const zeichneStuecke = () => {
-    const alle = sichtbare(), hier = stelle(video.currentTime || 0), mehrere = alle.length > 1;
+    const alle = sichtbare(), hier = stelle(jetztBei()), mehrere = alle.length > 1;
     const stand = JSON.stringify([alle, hier, wahl.max]);
     if (stand === gezeigt) return;
     gezeigt = stand;
@@ -266,30 +348,55 @@
       e.style.width = (s.bis - s.von) / wahl.max * 100 + '%';
       return e;
     }));
+    const s = alle[hier], weg = alle.filter((x) => x.weg).length, zuKurz = s && !s.weg && summe() - (s.bis - s.von) / (s.teil.tempo || 1) < ABSTAND;
     const hatFokus = entfernen === document.activeElement;  // vorher fragen, danach weiß es der Browser nicht mehr
-    entfernen.hidden = !mehrere;
-    const s = alle[hier], weg = alle.filter((x) => x.weg).length;
-    setze(entfernen, s && s.weg ? t('Stück zurückholen') : t('Stück entfernen'));
-    entfernen.disabled = !s || (!s.weg && summe() - (s.bis - s.von) < ABSTAND);
-    entfernen.title = entfernen.disabled ? t('Ein Stück muss übrig bleiben') : t('Taste Entf');
+    entfernen.disabled = !mehrere || !s || zuKurz;
+    if (s && s.weg) beschrifte(entfernen, 'holen', t('Zurückholen'), t('Holt das Stück an der Abspielposition zurück (Taste Entf)'));
+    else beschrifte(entfernen, 'entfernen', t('Entfernen'), !mehrere ? t('Erst teilen, dann lässt sich ein Stück entfernen (Taste Entf)')
+      : !s ? t('Die Abspielposition liegt außerhalb von Anfang und Ende') : zuKurz ? t('Ein Stück muss übrig bleiben') : t('Entfernt das Stück an der Abspielposition (Taste Entf)'));
     if (hatFokus) App.fange(teilen);
     hilfe.hidden = !mehrere;
-    setze(hilfe, !mehrere ? '' : !weg ? t('Klicke in der Leiste auf das Stück, das weg soll, und dann auf „Stück entfernen“.')
+    setze(hilfe, !mehrere ? '' : !weg ? t('Klicke in der Zeitleiste auf das Stück, das weg soll, und dann auf „Entfernen“.')
       : weg === 1 ? t('1 Stück ist entfernt. Beim Abspielen wird es übersprungen.') : t('{n} Stücke sind entfernt. Beim Abspielen werden sie übersprungen.', { n: weg }));
+    setze(hilfsansage, hilfe.textContent);
+  };
+  // So klingt und läuft die Vorschau: was für den ganzen Clip gilt, mal das des Stücks unter dem Zeiger
+  let klang = 100;  // Prozent
+  // WebKitGTK springt für ein anderes Tempo intern neu an und nennt so lange manchmal eine ältere Stelle. Gälte sie, wechselte das
+  // Tempo dort gleich wieder zurück. Ein Sprung, den jemand will, meldet sich mit „seeking“.
+  let gewechselt = -Infinity, dort = 0;
+  const WECHSELZEIT = 800;  // ms
+  const jetztBei = () => {
+    const t = video.currentTime || 0;
+    if (!video.paused && t < dort && performance.now() - gewechselt < WECHSELZEIT) return dort;
+    return dort = t;
+  };
+  video.addEventListener('seeking', () => { gewechselt = -Infinity; });
+  const spieleWieDort = () => {
+    const { tempo = 1, laut: eigen = 100 } = teilBei(jetztBei()), prozent = klang * eigen / 100;
+    if (video.playbackRate !== tempo) { dort = jetztBei(); gewechselt = performance.now(); video.playbackRate = tempo; }
+    video.volume = Math.min(prozent, 100) / 100;
+    video.muted = prozent === 0;
   };
   const zeichneZeit = () => {
     if (!wahl) return;
-    const jetzt = video.currentTime || 0, ganz = wahl.max / 10 || 1;
+    const jetzt = jetztBei(), ganz = wahl.max / 10 || 1;
+    spieleWieDort();
     zeiger.style.left = Math.min(100, jetzt / ganz * 100) + '%';
     zeichneStuecke();
+    setze(jetztFeld, genau(jetzt));
     spur.setAttribute('aria-valuenow', jetzt.toFixed(1));
     const alle = sichtbare(), hier = stelle(jetzt), zeit = sek(jetzt * 10), werte = { zeit, n: hier + 1, alle: alle.length };
     spur.setAttribute('aria-valuetext', alle.length < 2 || hier < 0 ? zeit
       : alle[hier].weg ? t('{zeit}, Stück {n} von {alle}, entfernt', werte) : t('{zeit}, Stück {n} von {alle}', werte));
+    for (const tu of haken.zeit) tu(jetzt);
   };
   const zeichneSpeichern = () => {
-    const s = App.stand.schnitt, meiner = s && s.pfad === offen ? s : null, hatFokus = unten.contains(document.activeElement);
-    speichern.disabled = speichernKopieren.disabled = !wahl || beschaeftigt(s) || !!gesendet;
+    const s = App.stand.schnitt, meiner = s && s.pfad === offen && JSON.stringify(s) !== veraltet ? s : null, hatFokus = unten.contains(document.activeElement);
+    // Ehe das Video sein Maß kennt, lässt sich kein Text malen: Er fehlte still im neuen Clip
+    const ohneMass = !!wahl && wahl.texte.length > 0 && !video.videoWidth && !NUR_TON.includes(wahl.format);
+    speichern.disabled = speichernKopieren.disabled = !wahl || beschaeftigt(s) || !!gesendet || ohneMass;
+    standbild.disabled = ohneMass;
     lauf.hidden = !meiner && !beschaeftigt(s);
     const art = meiner ? meiner.zustand : '';
     lauf.dataset.art = art;
@@ -306,20 +413,21 @@
   };
   const zeichne = () => {
     if (!wahl) return;
-    const { anfang, ende, max, format, tempo } = wahl, bleibt = summe();
+    const { anfang, ende, max, format } = wahl;
     for (const [g, wert] of [[vorn, anfang], [hinten, ende]]) {
       g.griff.setAttribute('aria-valuemax', String(max / 10));
       g.griff.setAttribute('aria-valuenow', String(wert / 10));
       g.griff.setAttribute('aria-valuetext', sek(wert));
       g.griff.style.left = wert / max * 100 + '%';
-      setze(g.wert, g.satz(sek(wert)));
+      g.griff.title = g.satz(sek(wert));
     }
     auswahl.style.left = anfang / max * 100 + '%';
     auswahl.style.width = (ende - anfang) / max * 100 + '%';
     spur.setAttribute('aria-valuemax', String(max / 10));
-    setze(dauerFeld, sek(bleibt / tempo));
-    video.playbackRate = video.defaultPlaybackRate = tempo;  // ein neu geladenes Video beginnt mit der Vorgabe
-    for (const k of tempi.knoepfe) k.setAttribute('aria-pressed', String(Number(k.dataset.wert) === tempo));
+    setze(dauerFeld, sek(dauerNeu() * 10));
+    setze(ganzFeld, ' / ' + genau((finde(offen) || {}).dauer || max / 10));
+    setze(formatFeld, NAMEN[format]);
+    setze(grenzFeld, !App.mitGroesse(format) ? '' : wahl.groesse ? t('unter {mb} MB', { mb: wahl.groesse }) : t('ohne Grenze'));
     const nurTon = NUR_TON.includes(format), gif = format === 'gif', ohne = tonlos();
     for (const k of ausschnitte.knoepfe) { k.setAttribute('aria-pressed', String(k.dataset.wert === wahl.ausschnitt)); k.disabled = nurTon; }
     for (const k of formate.knoepfe) {
@@ -334,7 +442,7 @@
     langsam.hidden = format !== 'webm';
     const begrenzbar = App.mitGroesse(format);
     for (const k of groessen.knoepfe) { k.setAttribute('aria-pressed', String(begrenzbar && Number(k.dataset.wert) === wahl.groesse)); k.disabled = !begrenzbar; }
-    setze(groessenGrund, begrenzbar ? App.groessenSatz(wahl.groesse, bleibt / 10 / tempo, ((finde(offen) || {}).bytes || Infinity) * bleibt / max) : t('Eine Höchstgröße gibt es nur für MP4, MKV, WebM und MOV.'));
+    setze(groessenGrund, begrenzbar ? App.groessenSatz(wahl.groesse, dauerNeu(), ((finde(offen) || {}).bytes || Infinity) * behalten().reduce((n, [von, bis]) => n + bis - von, 0) / max) : t('Eine Höchstgröße gibt es nur für MP4, MKV, WebM und MOV.'));
     ohneBild.hidden = !nurTon;
     setze(ohneBild, t('{format} hat kein Bild.', { format: NAMEN[format] }));
     const masse = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
@@ -362,22 +470,23 @@
       setze(l.wert, n === 0 ? l.stumm : l.satz(n));
     }
     // Gleich verschoben klingt die fertige Mischung schon wie das Ergebnis
-    const gleich = !einzeln() || wahl.computer === wahl.mikrofon, zuHoeren = !gleich ? 100 : einzeln() ? wahl.computer : wahl.lautstaerke;
+    const beideGleich = !einzeln() || wahl.computer === wahl.mikrofon, zuHoeren = !beideGleich ? 100 : einzeln() ? wahl.computer : wahl.lautstaerke;
     keinTon.hidden = !ohne;
     ohneTon.hidden = ohne || !gif;
     zuLaut.hidden = ohne || gif || zuHoeren <= 100;
-    nurMischung.hidden = ohne || gif || gleich;
+    nurMischung.hidden = ohne || gif || beideGleich;
     // Auch wer den Satz nicht sieht, soll am Regler erfahren, dass die Vorschau anders klingt
     const satz = [zuLaut, nurMischung].find((p) => !p.hidden);
     for (const { regler } of [laut, ...paar]) if (satz) regler.setAttribute('aria-describedby', satz.id); else regler.removeAttribute('aria-describedby');
-    video.volume = Math.min(zuHoeren, 100) / 100;
-    video.muted = gif || zuHoeren === 0;
-    const hatFokus = [rueckgaengig, zuruecksetzen].includes(document.activeElement);
-    rueckgaengig.hidden = !wahl.frueher.length;
-    zuruecksetzen.hidden = !geaendert();
-    if (hatFokus) App.fange(rueckgaengig.hidden ? teilen : rueckgaengig);
+    klang = gif ? 0 : zuHoeren;
+    const hatFokus = [rueckgaengig, wiederholen, zuruecksetzen].includes(document.activeElement);
+    rueckgaengig.disabled = !wahl.frueher.length;
+    wiederholen.disabled = !wahl.spaeter.length;
+    zuruecksetzen.disabled = !geaendert();
+    if (hatFokus) App.fange(rueckgaengig.disabled ? wiederholen : rueckgaengig);
     zeichneZeit();
     zeichneSpeichern();
+    for (const tu of haken.zeichnen) tu();
   };
 
   const springe = (sekunden) => {
@@ -396,7 +505,7 @@
   };
   const pruefeGrenze = () => {
     if (!wahl || video.paused || video.seeking) return;
-    const t = video.currentTime, ziel = video.ended ? null : weiterBei(t) ?? (t < wahl.anfang / 10 ? ersteStelle() : null);
+    const t = jetztBei(), ziel = video.ended ? null : weiterBei(t) ?? (t < wahl.anfang / 10 ? ersteStelle() : null);
     if (ziel === null) {
       video.pause();
       video.currentTime = ersteStelle();
@@ -417,6 +526,16 @@
     video.play().catch(() => {});
   };
   spielen.addEventListener('click', umschalten);
+  zumAnfang.addEventListener('click', () => { if (wahl) springe(ersteStelle()); });
+  // Ein Bild weiter oder zurück, immer auf den Anfang eines Bildes. Ein Hauch dahinter, sonst zeigt der Browser gerundet noch das davor.
+  const schritt = (richtung) => {
+    if (!wahl) return;
+    video.pause();
+    const rate = (finde(offen) || {}).fps || 60, n = video.currentTime * rate;
+    springe((richtung > 0 ? Math.floor(n + 0.05) + 1 : Math.ceil(n - 0.05) - 1) / rate + 1e-4);
+  };
+  bildDavor.addEventListener('click', () => schritt(-1));
+  bildDanach.addEventListener('click', () => schritt(1));
   // Das Bild folgt der Maus. Erst ab ein paar Bildpunkten ist es ein Ziehen, bis dahin bleibt es ein Klick.
   const ZIEHEN_AB = 4;
   let zug = null, gezogen = false;
@@ -439,10 +558,15 @@
   const lasse = () => { zug = null; links.classList.remove('zieht'); };
   video.addEventListener('lostpointercapture', lasse);
   video.addEventListener('click', () => { if (gezogen) gezogen = false; else umschalten(); });
-  video.addEventListener('play', () => { setze(spielen, t('Pause')); if (!bild) bild = requestAnimationFrame(takt); });
-  video.addEventListener('pause', () => { setze(spielen, t('Abspielen')); zeichneZeit(); });
+  video.addEventListener('play', () => { beschrifte(spielen, 'pause', t('Pause'), t('Pause (Leertaste)')); if (!bild) bild = requestAnimationFrame(takt); });
+  const zeigeAbspielen = () => beschrifte(spielen, 'spielen', t('Abspielen'), t('Abspielen (Leertaste)'));
+  video.addEventListener('pause', () => { zeigeAbspielen(); zeichneZeit(); });
   video.addEventListener('timeupdate', () => { pruefeGrenze(); zeichneZeit(); });
-  video.addEventListener('ended', () => { if (wahl) video.currentTime = ersteStelle(); });
+  // WebKitGTK meldet „ended“ auch, wenn jemand im Stand ans Ende springt. Dort soll die Stelle bleiben
+  let lief = false;
+  video.addEventListener('play', () => { lief = true; });
+  video.addEventListener('seeking', () => { if (video.paused) lief = false; });
+  video.addEventListener('ended', () => { if (wahl && lief) video.currentTime = ersteStelle(); });
   video.addEventListener('seeked', zeichneZeit);
   video.addEventListener('loadedmetadata', () => {
     if (zurStelle !== null) video.currentTime = zurStelle;
@@ -450,102 +574,51 @@
     zeichne();
   });
   video.addEventListener('loadeddata', () => {  // erst das große Bild
-    const c = finde(offen);
-    if (!c) return;
-    if (!video.videoWidth) { stoerung.hidden = false; return; }  // Handyvideos in HEVC: Ohne passenden Decoder kommt nur der Ton, und kein Fehler
-    baueStreifen(c.adresse);
+    if (finde(offen) && !video.videoWidth) stoerung.hidden = false;  // Handyvideos in HEVC: Ohne passenden Decoder kommt nur der Ton, und kein Fehler
   });
   video.addEventListener('error', () => { if (offen !== null) stoerung.hidden = false; });
-
-  // Bildstreifen: Ein zweites, unsichtbares Video springt von Stelle zu Stelle und wird abgezeichnet. Zeichnen geht auch
-  // bei file://, nur zurücklesen dürfte man die Bilder nicht. Ohne Bilder bleibt die Spur einfarbig.
-  const BILDZEIT = 5000;  // ms; wer für ein Bild länger braucht, bekommt keinen Streifen
-  let haltStreifen = () => {};
-  const baueStreifen = (adresse) => {
-    haltStreifen();
-    const helfer = document.createElement('video');
-    helfer.muted = true;
-    helfer.preload = 'auto';
-    let wecker = 0, stelle = 0, bilder = [], lebt = true;
-    const lasseLos = () => {  // Windows sperrt die Datei, solange das Video sie offen hat
-      lebt = false;
-      clearTimeout(wecker);
-      video.removeEventListener('pause', weiter);
-      helfer.removeAttribute('src');
-      helfer.load();
-    };
-    const gibAuf = () => { lasseLos(); spur.classList.remove('mit-bildern'); streifen.replaceChildren(); };
-    function weiter() {
-      if (!lebt || !bilder.length) return;
-      clearTimeout(wecker);
-      if (!video.paused) return;  // das Abspielen geht vor, „pause“ macht hier weiter
-      wecker = setTimeout(gibAuf, BILDZEIT);
-      helfer.currentTime = (stelle + 0.5) / bilder.length * helfer.duration;
-    }
-    helfer.addEventListener('loadeddata', () => {  // nicht früher: ohne ein erstes Bild bliebe das erste Feld manchmal leer
-      if (!lebt) return;
-      if (!helfer.videoWidth || !Number.isFinite(helfer.duration)) return gibAuf();
-      const hoch = spur.clientHeight || 44, breit = Math.round(hoch * helfer.videoWidth / helfer.videoHeight);
-      const dichte = Math.min(2, window.devicePixelRatio || 1);
-      const anzahl = Math.max(4, Math.min(24, Math.round(spur.clientWidth / breit)));
-      bilder = Array.from({ length: anzahl }, () => {
-        const b = document.createElement('canvas');
-        b.width = Math.round(breit * dichte);
-        b.height = Math.round(hoch * dichte);
-        return b;
-      });
-      streifen.replaceChildren(...bilder);
-      weiter();
-    });
-    helfer.addEventListener('seeked', () => {
-      if (!lebt || !bilder.length) return;
-      const b = bilder[stelle];
-      try { b.getContext('2d').drawImage(helfer, 0, 0, b.width, b.height); } catch (_) { return gibAuf(); }
-      spur.classList.add('mit-bildern');
-      stelle += 1;
-      clearTimeout(wecker);
-      if (stelle < bilder.length) wecker = setTimeout(weiter, 30); else lasseLos();
-    });
-    helfer.addEventListener('error', () => { if (lebt) gibAuf(); });
-    video.addEventListener('pause', weiter);
-    wecker = setTimeout(gibAuf, BILDZEIT * 2);
-    helfer.src = adresse;
-    haltStreifen = gibAuf;
-  };
-
-  const klickeSpur = (e) => {
-    if (!wahl) return;
-    const r = spur.getBoundingClientRect();
-    springe((e.clientX - r.left) / r.width * wahl.max / 10);
-  };
-  spur.addEventListener('pointerdown', (e) => { if (e.button === 0) { spur.setPointerCapture(e.pointerId); klickeSpur(e); } });
-  spur.addEventListener('pointermove', (e) => { if (spur.hasPointerCapture(e.pointerId)) klickeSpur(e); });
-  spur.addEventListener('keydown', (e) => {
-    if (!wahl) return;
-    const t = video.currentTime;
-    const ziel = { ArrowLeft: t - 0.1, ArrowDown: t - 0.1, ArrowRight: t + 0.1, ArrowUp: t + 0.1, PageDown: t - 1, PageUp: t + 1, Home: 0, End: wahl.max / 10 }[e.key];
-    if (e.key === ' ' || e.key === 'Enter') umschalten(); else if (ziel !== undefined) springe(ziel); else return;
-    e.preventDefault();
+  // Wechselt die Anordnung (bearbeiten.css), ist in WebKitGTK das stehende Bild weg, bis ein neues kommt. Ein Sprung um einen Hauch holt es zurück
+  matchMedia('(max-width:839px)').addEventListener('change', () => {
+    if (wahl && video.paused && video.duration) video.currentTime += video.currentTime + 1e-4 < video.duration ? 1e-4 : -1e-4;
   });
 
-  // Setzt eine Grenze, aber so, dass immer mindestens 0,5 s übrig bleiben.
+  // Setzt eine Grenze, aber so, dass immer mindestens 0,5 s übrig bleiben. Auch Bruchteile eines Zehntels zählen, auf die Millisekunde.
   const grenze = (g, zehntel) => {
     if (g === vorn) {
       wahl.anfang = Math.max(0, Math.min(zehntel, wahl.ende - ABSTAND));
-      while (wahl.anfang > 0 && summe() < ABSTAND) wahl.anfang -= 1;
+      while (wahl.anfang > 0 && summe() < ABSTAND) wahl.anfang = Math.max(0, wahl.anfang - 1);
     } else {
       wahl.ende = Math.min(wahl.max, Math.max(zehntel, wahl.anfang + ABSTAND));
-      while (wahl.ende < wahl.max && summe() < ABSTAND) wahl.ende += 1;
+      while (wahl.ende < wahl.max && summe() < ABSTAND) wahl.ende = Math.min(wahl.max, wahl.ende + 1);
     }
   };
 
   // Jede Änderung läuft hier durch und wird ein Schritt für „Rückgängig“. `regler`: Ein Zug daran oder schnell
   // hintereinander gedrückte Pfeiltasten sind zusammen ein Schritt.
   let folge = null, folgeZeit = 0, haelt = false;
-  document.addEventListener('pointerdown', () => { haelt = true; folge = null; }, true);
-  for (const ende of ['pointerup', 'pointercancel']) document.addEventListener(ende, () => { haelt = false; folge = null; }, true);
+  // Wie es beim Drücken der Maustaste stand; Esc stellt das wieder her, was auch immer gerade gezogen wird. `greift`: das Element, das die Maus hält
+  let vorDemZug = null, greift = null, abgebrochen = false;
+  document.addEventListener('pointerdown', (e) => {
+    if (haelt && !e.isPrimary) return;  // ein zweiter Finger beginnt keinen neuen Zug
+    haelt = true;
+    folge = greift = null;
+    abgebrochen = false;
+    vorDemZug = wahl && { stand: abbild(), frueher: [...wahl.frueher], spaeter: [...wahl.spaeter], zeit: video.currentTime };
+  }, true);
+  for (const ende of ['pointerup', 'pointercancel']) document.addEventListener(ende, () => { haelt = abgebrochen = false; folge = greift = vorDemZug = null; }, true);
+  document.addEventListener('gotpointercapture', (e) => { greift = { element: e.target, id: e.pointerId }; }, true);
+  const brichZugAb = () => {
+    if (!vorDemZug || !wahl || abgebrochen) return;
+    const { stand, frueher, spaeter, zeit } = vorDemZug;
+    abgebrochen = true;  // ein Regler folgt der Maus bis zum Loslassen weiter, das zählt nicht mehr
+    if (greift && greift.element.hasPointerCapture(greift.id)) greift.element.releasePointerCapture(greift.id);
+    Object.assign(wahl, { frueher, spaeter });
+    stelleHer(stand);
+    if (video.paused ? video.currentTime !== zeit : greift && greift.element !== video) springe(zeit);
+  };
   const aendere = (tu, regler = null) => {
     if (!wahl) return;
+    if (abgebrochen) { zeichne(); return; }
     const vorher = abbild();
     tu();
     const nachher = abbild();
@@ -553,10 +626,25 @@
       const weiter = regler && folge === regler && (haelt || performance.now() - folgeZeit < 1000);
       folge = regler;
       folgeZeit = performance.now();
+      wahl.spaeter = [];
       if (!weiter) wahl.frueher.push(vorher);
       else if (wahl.frueher[wahl.frueher.length - 1] === nachher) { wahl.frueher.pop(); folge = null; }  // wieder wie zuvor: kein Schritt
+      vergissMeldung();
+      merkeBald();
     }
     zeichne();
+  };
+  // „Gespeichert als …“ gilt nur, bis man weiter ändert
+  const vergissMeldung = () => {
+    const s = App.stand.schnitt;
+    if (s && s.pfad === offen && s.zustand === 'fertig') veraltet = JSON.stringify(s);
+  };
+  const stelleHer = (stand) => {
+    Object.assign(wahl, JSON.parse(stand));
+    folge = null;
+    merkeBald();
+    zeichne();
+    if (!video.paused) pruefeGrenze();
   };
   const teile = () => {
     if (!wahl) return;
@@ -569,84 +657,69 @@
     aendere(() => { wahl.teile = wahl.teile.flatMap((s) => (s.von < hier && hier < s.bis ? [{ ...s, bis: hier }, { ...s, von: hier }] : [s])); });
   };
   const entferne = () => {
-    if (!wahl || entfernen.hidden || entfernen.disabled) return;
+    if (!wahl || entfernen.disabled) return;
     const dieses = sichtbare()[stelle(video.currentTime)].teil;
     aendere(() => { wahl.teile = wahl.teile.map((s) => (s === dieses ? { ...s, weg: !s.weg } : s)); });
     if (!video.paused) pruefeGrenze();
   };
-  const nimmZurueck = () => {
-    if (!wahl || !wahl.frueher.length) return;
-    Object.assign(wahl, JSON.parse(wahl.frueher.pop()));
-    folge = null;
-    zeichne();
-    if (!video.paused) pruefeGrenze();
+  const gehSchritt = (von, nach) => {
+    if (!wahl || !wahl[von].length) return;
+    wahl[nach].push(abbild());
+    vergissMeldung();
+    stelleHer(wahl[von].pop());
   };
+  const nimmZurueck = () => gehSchritt('frueher', 'spaeter'), wiederhole = () => gehSchritt('spaeter', 'frueher');
+  const setzeGrenze = (g) => aendere(() => grenze(g, Math.round(video.currentTime * 1000) / 100));
   teilen.addEventListener('click', teile);
   entfernen.addEventListener('click', entferne);
   rueckgaengig.addEventListener('click', nimmZurueck);
+  wiederholen.addEventListener('click', wiederhole);
   zuruecksetzen.addEventListener('click', () => aendere(() => Object.assign(wahl, frisch(wahl.max))));
-  links.addEventListener('keydown', (e) => {
-    if (e.altKey || e.repeat || e.ctrlKey || e.metaKey) return;
-    if (e.key.toLowerCase() === 't') teile();
-    else if (e.key === 'Delete') entferne();
-    else return;
-    e.preventDefault();
-  });
-  // Gilt auf der ganzen Seite, wohin auch immer der letzte Klick ging
+  // Nach einem Mausklick spielt die Leertaste ab, statt den Knopf ein zweites Mal zu drücken. Wer mit Tab zu ihm kam, drückt ihn damit.
+  let mitMaus = false;
+  document.addEventListener('pointerdown', () => { mitMaus = true; }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') mitMaus = false; }, true);
+  const TIPPT = 'textarea, select, [contenteditable], input:not([type=range], [type=checkbox], [type=radio], [type=button], [type=color])';
+  const TASTEN = { t: teile, delete: entferne, i: () => setzeGrenze(vorn), o: () => setzeGrenze(hinten), ',': () => schritt(-1), '.': () => schritt(1) };
+  // Gilt auf der ganzen Seite, wohin auch immer der letzte Klick ging, nur nicht beim Tippen
   document.addEventListener('keydown', (e) => {
-    if (seite.hidden || e.defaultPrevented || e.altKey || e.shiftKey || e.isComposing || document.querySelector('dialog[open]')) return;
-    if (e.ctrlKey || e.metaKey) {
-      if (e.key.toLowerCase() !== 'z') return;
-      if (!e.repeat) nimmZurueck();
-    } else if (e.key === 'Escape') {
-      if (!e.repeat) App.gehe('clips');
-    } else if (e.key === ' ' && e.target.tagName !== 'BUTTON') {  // ein Knopf drückt sich damit selbst
+    if (seite.hidden || e.defaultPrevented || e.altKey || e.isComposing || document.querySelector('dialog[open]')) return;
+    const taste = e.key.toLowerCase(), tippt = e.target.matches(TIPPT);
+    if (taste === 'escape') {
+      if (e.repeat) { /* gedrückt gehalten, meint nur das Erste */ } else if (haelt) brichZugAb(); else if (tippt) links.focus({ preventScroll: true }); else App.gehe('clips');
+    } else if (tippt) return;
+    else if (e.ctrlKey || e.metaKey) {
+      const tu = taste === 'z' ? (e.shiftKey ? wiederhole : nimmZurueck) : taste === 'y' && !e.shiftKey ? wiederhole : null;
+      if (!tu) return;
+      if (!e.repeat && !haelt) tu();
+    } else if (e.shiftKey) return;
+    else if (taste === ' ') {
+      if (e.target.tagName === 'BUTTON' && !mitMaus) return;  // der Knopf drückt sich damit selbst
       if (!e.repeat) umschalten();
+    } else if (TASTEN[taste]) {
+      if (!haelt && (!e.repeat || taste === ',' || taste === '.')) TASTEN[taste]();
     } else return;
     e.preventDefault();
   });
   const mitLage = () => ({ ausschnitt: gewaehlt(), ...(gewaehlt() !== 'original' && wahl.lage !== 0.5 && { lage: wahl.lage }) });
   standbild.addEventListener('click', () => {
-    if (wahl) App.senden('standbild', { pfad: offen, zeit: video.currentTime, ...mitLage() });
+    if (wahl) App.senden('standbild', { pfad: offen, zeit: zurStelle ?? video.currentTime, ...mitLage(), ...Object.assign({}, ...haken.standbild.map((tu) => tu())) });
   });
   lage.addEventListener('input', () => aendere(() => { wahl.lage = Number(lage.value) / 100; }, lage));
   zurMitte.addEventListener('click', () => { aendere(() => { wahl.lage = 0.5; }); lage.focus(); });
   blende.addEventListener('click', () => aendere(() => { wahl.blende = !wahl.blende; }));
-  const wertVon = (g) => (g === vorn ? wahl.anfang : wahl.ende);
-  // Eine Grenze mit ihrem Griff verschieben, das Video zeigt das Bild dort
+  // Eine Grenze mit ihrem Griff verschieben, auf ganze Millisekunden; das Video zeigt das Bild dort
   const schiebe = (g, zehntel) => {
     video.pause();
-    aendere(() => grenze(g, Math.round(zehntel)), g.griff);
+    aendere(() => grenze(g, Math.round(zehntel * 100) / 100), g.griff);
     // am Ende das letzte Bild davor zeigen
-    springe(g === vorn ? wahl.anfang / 10 : wahl.ende / 10 - 0.05);
+    springe(g === vorn ? wahl.anfang / 10 : wahl.ende / 10 - Math.min(0.05, 0.5 / ((finde(offen) || {}).fps || 10)));
   };
-  for (const g of [vorn, hinten]) {
-    let daneben = 0;  // so weit neben der Grenze wurde der Griff gefasst, dorthin soll er nicht springen
-    g.griff.addEventListener('pointerdown', (e) => {
-      if (!wahl || e.button !== 0 || !e.isPrimary) return;
-      const r = spur.getBoundingClientRect();
-      daneben = e.clientX - r.left - wertVon(g) / wahl.max * r.width;
-      g.griff.setPointerCapture(e.pointerId);  // hält auch außerhalb der Leiste; pointerup und pointercancel lösen ihn
-    });
-    g.griff.addEventListener('pointermove', (e) => {
-      if (!wahl || !g.griff.hasPointerCapture(e.pointerId)) return;
-      const r = spur.getBoundingClientRect();
-      schiebe(g, (e.clientX - daneben - r.left) / r.width * wahl.max);
-    });
-    g.griff.addEventListener('keydown', (e) => {
-      if (!wahl || e.altKey || e.ctrlKey || e.metaKey) return;
-      const weit = e.shiftKey ? 10 : 1, ist = wertVon(g);
-      const ziel = { ArrowLeft: ist - weit, ArrowDown: ist - weit, ArrowRight: ist + weit, ArrowUp: ist + weit, PageDown: ist - 10, PageUp: ist + 10, Home: 0, End: wahl.max }[e.key];
-      if (ziel === undefined) return;
-      e.preventDefault();
-      schiebe(g, ziel);
-    });
-    g.hier.addEventListener('click', () => aendere(() => grenze(g, Math.round(video.currentTime * 10))));
-  }
+  for (const g of [vorn, hinten]) g.hier.addEventListener('click', () => setzeGrenze(g));
 
   const sende = (kopie) => {
     if (!wahl) return;
-    const { format, tempo } = wahl, bleibt = behalten().map((s) => s.map((z) => Math.round(z * 100) / 1000));
+    const { format } = wahl, bleibt = behalten().map(([von, bis]) => [von, bis].map((z) => Math.round(z * 100) / 1000));
     // Der Regler kennt nur Zehntel. Steht er ganz rechts, zählt das wahre Ende, sonst fehlten die letzten Bilder
     const letztes = bleibt[bleibt.length - 1];
     if (letztes[1] === wahl.max / 10) letztes[1] = Math.max(letztes[1], (finde(offen) || {}).dauer || 0);
@@ -654,8 +727,9 @@
       pfad: offen, anfang: bleibt[0][0], ende: bleibt[bleibt.length - 1][1], ...mitLage(),
       lautstaerke: format === 'gif' ? 0 : wahl.lautstaerke, format,
       groesse: App.mitGroesse(format) ? wahl.groesse : 0, kopieren: kopie,
-      ...(bleibt.length > 1 && { stuecke: bleibt }), ...(tempo !== 1 && { tempo }), ...(wahl.blende && { blende: true }),
+      ...(bleibt.length > 1 && { stuecke: bleibt }), ...(wahl.blende && { blende: true }),
       ...(einzeln() && format !== 'gif' && (wahl.computer !== 100 || wahl.mikrofon !== 100) && { computer: wahl.computer, mikrofon: wahl.mikrofon }),
+      ...Object.assign({}, ...haken.senden.map((tu) => tu(bleibt))),
     });
     // Lehnt Python ab, kommt kein neuer Stand; dann nach kurzer Zeit wieder freigeben.
     gesendet = setTimeout(() => { gesendet = 0; zeichneSpeichern(); }, 1500);
@@ -668,10 +742,13 @@
 
   const merkeOffen = () => {
     if (offen === null) return;
-    if (wahl.frueher.length || geaendert()) gemerkt.set(offen, { wahl, zeit: zurStelle ?? video.currentTime });
+    if (wahl.frueher.length || wahl.spaeter.length || geaendert()) gemerkt.set(offen, { wahl, zeit: zurStelle ?? video.currentTime });
     else gemerkt.delete(offen);
     halte();
   };
+  // Stürzt der Webprozess ab, lädt Clipsel die Seite neu, und niemand hat sie vorher gefragt. Nicht bei jedem Ruck eines Reglers
+  let merkZeit = 0;
+  const merkeBald = () => { clearTimeout(merkZeit); merkZeit = setTimeout(merkeOffen, 1000); };
   document.addEventListener('merken', merkeOffen);  // Linux: bevor der Webprozess eines lange geschlossenen Fensters endet
   const schliesse = () => {
     wunsch = null;
@@ -682,36 +759,38 @@
     zurStelle = folge = null;
     cancelAnimationFrame(bild);
     bild = 0;
-    haltStreifen();
+    for (const tu of haken.zu) tu();
     lasse();
     video.pause();
     video.removeAttribute('src');
     video.load();
-    setze(spielen, t('Abspielen'));
+    zeigeAbspielen();
   };
   const oeffne = (pfad) => {
     if (pfad === offen) return;
     schliesse();
     const c = finde(pfad);
-    spalten.hidden = !c;
+    spalten.hidden = standbild.hidden = zuruecksetzen.hidden = !c;
     if (!c) { wunsch = pfad; setze(titel, t('Clip wird geladen …')); return; }
     offen = pfad;
     alleFormate = false;
     const max = Math.max(1, Math.round(c.dauer * 10));
     const bisher = gemerkt.get(pfad), passt = !!bisher && bisher.wahl.max === max;  // eine andere Länge: nicht mehr derselbe Clip
-    wahl = passt ? bisher.wahl : { ...frisch(max), max, frueher: [] };
+    wahl = passt ? { ...frisch(max), ...bisher.wahl } : { ...frisch(max), max, frueher: [], spaeter: [] };
     zurStelle = passt ? bisher.zeit : null;
     setze(titel, c.name);
     titel.title = c.name;  // in der Zeile vielleicht gekürzt
     stoerung.hidden = true;
     video.src = c.adresse;
     zeichne();
-    App.fange(links);  // dort gelten T, Entf und Strg+Z
+    App.fange(links);
     window.scrollTo(0, 0);
   };
   zurueck.addEventListener('click', () => App.gehe('clips'));
   anderes.addEventListener('click', () => { alleFormate = !alleFormate; zeichne(); });
 
+  window.Editor = { neu, setze, sek, werkzeug, zeigeReiter, video, buehne, spur, bahn, links, rechts, haken, aendere, springe, sichtbare, behalten, stelle, teilBei, dauerNeu, zeichne, orte: { stueck: stueckOrt, text: textOrt, zoom: zoomOrt }, mass: neuesMass, nurTon: () => NUR_TON.includes(wahl.format), wahl: () => wahl, clip: () => finde(offen) };
+  Object.assign(window.Editor, { umschalten, schiebe, vorn, hinten });  // für zeitleiste.js
   App.beiBearbeiten(oeffne);
   App.beiUmbenannt((alt, c) => {
     if (!c) return;
@@ -736,6 +815,7 @@
     if (g.has('einstellungen') && wahl) zeichneZeichen();
     if (g.has('schnitt')) {
       const eben = gesendet;
+      if (beschaeftigt(App.stand.schnitt)) veraltet = '';
       clearTimeout(gesendet);
       gesendet = 0;
       zeichneSpeichern();

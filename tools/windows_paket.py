@@ -52,22 +52,36 @@ pause
 """
 LIES_MICH = f"""{NAME} {VERSION} für Windows 10 und 11
 
-Starten:   "Clipsel starten.cmd" doppelt anklicken. Es muss nichts installiert werden.
-           Warnt Windows vor einem unbekannten Herausgeber: Das Programm ist nicht signiert. "Weitere Informationen", "Trotzdem ausführen".
+Starten:   Mit Clipsel-Setup installiert: im Startmenü "Clipsel". Aus der ZIP-Datei: ganz entpacken, "Clipsel starten.cmd" doppelt anklicken.
+           Windows kann davor warnen, denn Clipsel ist nicht signiert, und Windows kennt den Herausgeber nicht. Wenn du die Datei von der
+           Download-Seite von Clipsel geladen hast und ihr vertraust: "Weitere Informationen", dann "Trotzdem ausführen".
+           Blockt "Smart App Control" das Programm ganz, läuft Clipsel auf diesem PC nicht. Schalte den Schutz dafür nicht ab.
 Clip:      Alt + F9 speichert die letzten 30 Sekunden. Alt + Umschalt + F9 startet und stoppt eine lange Aufnahme.
-Clips:     liegen im Ordner Videos\\Clips. Alles andere stellst du im Programm unter "Einstellungen" ein.
-Beenden:   Das Fenster schließen lässt das Programm weiterlaufen. Ganz beenden: Rechtsklick auf das Symbol neben der Uhr, "Clipsel beenden".
-Selbsttest: "Selbsttest.cmd" prüft in zwei bis drei Minuten Aufnahme, Ton, Umwandeln und Fenster und schreibt "Selbsttest-Bericht.txt"
-           ohne Bildinhalte. Einstellungen und Clips bleiben unverändert.
-Entfernen: Mit Clipsel-Setup installiert: in den Windows-Einstellungen unter "Apps". Sonst in den Einstellungen von Clipsel "Mit
-           Windows starten" ausschalten, das Programm beenden und diesen Ordner löschen.
-           Einstellungen und Puffer liegen in %APPDATA%\\clipsel und %LOCALAPPDATA%\\clipsel.
+Clips:     liegen im Ordner Videos\\Clips. Alles andere stellst du in Clipsel unter "Einstellungen" ein.
+Beenden:   Schließt du das Fenster, läuft Clipsel weiter. Ganz beenden: Rechtsklick auf das Symbol neben der Uhr, "Clipsel beenden".
+Selbsttest: "Selbsttest.cmd" (im Startmenü "Clipsel Selbsttest") prüft in zwei bis drei Minuten Aufnahme, Ton, Umwandeln und Fenster.
+           Lass solange Maus und Tastatur in Ruhe. Er nimmt kurz den Bildschirm auf und öffnet das Mikrofon, beides bleibt auf diesem
+           Computer und wird gleich gelöscht. Übrig bleibt "Selbsttest-Bericht.txt" ohne Bildinhalte. Einstellungen und Clips bleiben
+           unverändert.
+Entfernen: Mit Clipsel-Setup installiert: in den Einstellungen von Clipsel unten "Clipsel deinstallieren" oder in Windows unter "Apps".
+           Sonst in den Einstellungen von Clipsel "Mit Windows starten" ausschalten, Clipsel beenden und diesen Ordner löschen.
+           Deine Clips bleiben, auch Einstellungen und Zwischendaten. Die beiden liegen in %APPDATA%\\clipsel und %LOCALAPPDATA%\\clipsel.
 Lizenzen:  Clipsel steht unter der GPL 3. Lizenzen und Quellen aller Teile liegen im Ordner "lizenzen".
 
-Alles bleibt auf diesem Computer. Das Programm lädt nichts hoch und greift nicht in Spiele ein.
+Alles bleibt auf diesem Computer. Clipsel lädt nichts hoch und greift nicht in Spiele ein. Ins Netz geht es nur, wenn du in den Einstellungen
+auf "Nach Updates suchen" klickst.
 
-English:   Double-click "Clipsel starten.cmd" to start. Alt + F9 saves the last 30 seconds, Alt + Shift + F9 starts and stops a long
-           recording. Clips go to Videos\\Clips. The app follows the language of Windows, you can change it in the settings.
+English:   If installed with Clipsel-Setup, start "Clipsel" from the Start menu. From the ZIP file, unpack everything and double-click
+           "Clipsel starten.cmd". Alt + F9 saves the last 30 seconds, Alt + Shift + F9 starts and stops a long recording. Clips go to
+           Videos\\Clips. Clipsel follows the language of Windows, you can change it in the settings.
+           Windows may warn you, because Clipsel is not code-signed and Windows does not know the publisher. If you got the file from the
+           Clipsel download page and trust it: "More info", then "Run anyway". If Smart App Control blocks it, Clipsel won't run on this PC.
+           Please don't turn the protection off for it.
+           Closing the window keeps Clipsel running. To quit, right-click the icon next to the clock, "Quit Clipsel".
+           To remove it, use "Uninstall Clipsel" in its settings or "Apps" in Windows. From the ZIP file: turn off "Start with Windows" in
+           the settings of Clipsel, quit it and delete this folder. Clips, settings and temporary data stay.
+           Everything stays on this computer. Clipsel only goes online when you click "Check for updates" in the settings.
+           Clipsel is licensed under the GPL 3. The licenses of all parts and where to get their sources are in "lizenzen".
 """
 
 
@@ -120,7 +134,7 @@ def packe_python(quelle: Path, ziel: Path) -> None:
                 py_compile.compile(str(roh), str(fertig), dfile=innen, doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
                 lege_ab(bibliothek, innen + "c", fertig.read_bytes())
     # Mit dieser Datei beachtet Python nur den eigenen Ordner, keine andere Installation und keine Umgebungsvariablen.
-    (ziel / "python313._pth").write_text("python313.zip\n.\n..\\programm\n", "utf-8")
+    (ziel / "python313._pth").write_text("python313.zip\n.\n..\\programm\n", "utf-8", newline="\n")
 
 
 def baue(bausteine: Path, ziel: Path) -> Path:
@@ -143,16 +157,17 @@ def baue(bausteine: Path, ziel: Path) -> Path:
     shutil.copytree(WURZEL / "clipping", programm / "clipping", ignore=weglassen)
     (programm / "tools").mkdir()
     for datei in ("windows_selbsttest.py", "windows_proben.py", "windows_bildfolge.py",
-                  "windows_paket.py", "fremde_teile.py", "clipsel.nsi"):  # die letzten drei gehören zum Quelltext des Pakets
+                  "windows_paket.py", "fremde_teile.py", "ffmpeg_quellen.py", "clipsel.nsi"):  # die letzten vier gehören zum Quelltext des Pakets
         shutil.copyfile(WURZEL / "tools" / datei, programm / "tools" / datei)
     (programm / "ffmpeg").mkdir()
     lizenzen.mkdir()
     with zipfile.ZipFile(bausteine / "ffmpeg.zip") as paket:
         wurzel = paket.namelist()[0].split("/")[0]
-        exe, readme = paket.read(f"{wurzel}/bin/ffmpeg.exe"), paket.read(f"{wurzel}/README.txt")
-    bau = fremde_teile.lies_bau(readme.decode("utf-8"), exe)
+        exe = paket.read(f"{wurzel}/bin/ffmpeg.exe")
+    skripte = (bausteine / "btbn.zip").read_bytes()
+    bau = fremde_teile.lies_bau(skripte, exe)
     (programm / "ffmpeg" / "ffmpeg.exe").write_bytes(exe)
-    (lizenzen / "FFmpeg-README.txt").write_bytes(readme)
+    (lizenzen / "FFmpeg-Bauskripte.zip").write_bytes(skripte)
     with zipfile.ZipFile(bausteine / "wv.nupkg") as paket:
         (programm / "clipping" / "windows" / "WebView2Loader.dll").write_bytes(paket.read("runtimes/win-x64/native/WebView2Loader.dll"))
         (lizenzen / "WebView2Loader.txt").write_bytes(paket.read("LICENSE.txt"))
@@ -171,18 +186,29 @@ def baue(bausteine: Path, ziel: Path) -> Path:
     return archiv
 
 
+def finde_makensis() -> str | None:
+    """NSIS für Windows trägt sich nicht in den Suchpfad ein."""
+    return shutil.which("makensis") or shutil.which("makensis", path=os.path.join(os.environ.get("ProgramFiles(x86)", ""), "NSIS"))
+
+
+def rufe_makensis(skript: Path, **werte: object) -> None:
+    # Ohne die Angabe zum Zeichensatz liest NSIS das Skript unter Windows in dessen alter Codeseite, und aus „läuft“ wird „lÃ¤uft“.
+    subprocess.run([finde_makensis(), "-V2", "-INPUTCHARSET", "UTF8", *(f"-D{name}={wert}" for name, wert in werte.items()), str(skript)], check=True)
+
+
 def baue_setup(ziel: Path) -> Path | None:
-    if not shutil.which("makensis"):
+    makensis = finde_makensis()
+    if not makensis:
         return None
     setup, ordner = ziel / f"{NAME}-Setup.exe", (ziel / NAME).resolve()
-    version = subprocess.run(["makensis", "-VERSION"], check=True, capture_output=True, text=True).stdout.strip()
+    version = subprocess.run([makensis, "-VERSION"], check=True, capture_output=True, text=True).stdout.strip()
     with tempfile.TemporaryDirectory() as t:
         nsis = Path(t) / "NSIS.txt"  # nur im Installationsprogramm: Die ZIP-Datei enthält nichts von NSIS
         nsis.write_text(fremde_teile.nsis_text(version), "utf-8-sig", newline="\r\n")
         for datei in (*(p for p in ordner.rglob("*") if p.is_file()), nsis):
             os.utime(datei, (zeitpunkt(datei.read_bytes()).timestamp(),) * 2)  # NSIS übernimmt die Zeiten der Dateien
-        subprocess.run(["makensis", "-V2", f"-DVERSION={VERSION}", f"-DKENNUNG={KENNUNG}", f"-DORDNER={ordner}", f"-DZIEL={setup.resolve()}",
-                        f"-DNSISTEXT={nsis}", f"-DSYMBOL={WURZEL / 'clipping' / 'ui' / 'clipsel.ico'}", str(WURZEL / "tools" / "clipsel.nsi")], check=True)
+        rufe_makensis(WURZEL / "tools" / "clipsel.nsi", VERSION=VERSION, KENNUNG=KENNUNG, ORDNER=ordner, ZIEL=setup.resolve(), NSISTEXT=nsis,
+                      SYMBOL=WURZEL / "clipping" / "ui" / "clipsel.ico")
     return setup
 
 

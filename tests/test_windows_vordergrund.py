@@ -94,7 +94,11 @@ class VollbildTest(unittest.TestCase):
     def nebenan(self):
         """Der aufgenommene Bildschirm ist hier die linke Hälfte des echten, die rechte spielt den zweiten."""
         f, echt = self.m.flaeche, vordergrund._lies_monitor
-        return mock.patch.object(vordergrund, "_lies_monitor", lambda griff: replace(echt(griff), flaeche=Flaeche(f.x, f.y, f.breite // 2, f.hoehe)))
+
+        def lies(griff):
+            ziel = echt(griff)  # beim ersten Blick kennt `_ziel` noch keinen
+            return ziel and replace(ziel, flaeche=Flaeche(f.x, f.y, f.breite // 2, f.hoehe))
+        return mock.patch.object(vordergrund, "_lies_monitor", lies)
 
     def lege(self, x: int, y: int, breite: int, hoehe: int, stil: int = NORMAL, zusatz: int = 0, eltern: int = 0) -> int:
         w = type("ClipselProbe", (Fenster,), {"KLASSE": "ClipselProbe"})("Probe", stil=stil, zusatzstil=zusatz, x=self.m.flaeche.x + x, y=self.m.flaeche.y + y,
@@ -237,8 +241,15 @@ class VollbildTest(unittest.TestCase):
         spiel = self.lege(0, 0, halb, hoehe, RAHMENLOS, oben)
         chat = self.lege(halb + 20, 50, 600, 500, zusatz=oben)
 
+        echt = vordergrund._EnumWindows
+
+        def nur_unsere(nimm, wert: int) -> int:
+            """In echter Reihenfolge, aber ohne das, was auf dem Rechner sonst offen ist."""
+            return echt(vordergrund._WNDENUMPROC(lambda h, n: nimm(h, n) if h in (spiel, chat) else 1), wert)
+
         def voll(art: str = "bildschirm", bereich=None) -> bool:
-            with mock.patch.object(vordergrund, "_GetForegroundWindow", return_value=chat), self.nebenan():
+            with mock.patch.object(vordergrund, "_GetForegroundWindow", return_value=chat), self.nebenan(), \
+                    mock.patch.object(vordergrund, "_EnumWindows", nur_unsere):
                 return vordergrund.vollbild_vorn(None, art, bereich)
         self.assertTrue(voll())
         self.assertTrue(voll("bereich", [self.m.flaeche.x + 10, self.m.flaeche.y + 10, 400, 300]))

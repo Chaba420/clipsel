@@ -27,6 +27,17 @@ jobs:
       # Chrome und Node.js bringt das Abbild mit. PyGObject gibt es nur für das Python von Ubuntu, darum kein setup-python.
       - name: make check
         run: xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- make check PYTHON=/usr/bin/python3
+      # Zum Veröffentlichen, siehe docs/VEROEFFENTLICHEN.md: aus genau dem Commit, der hier geprüft wurde
+      - name: Paket für Debian bauen
+        run: |
+          /usr/bin/python3 tools/linux_paket.py "$RUNNER_TEMP/paket"
+          dpkg-deb -I "$RUNNER_TEMP"/paket/*.deb
+          dpkg-deb -c "$RUNNER_TEMP"/paket/*.deb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux-paket
+          path: ${{ runner.temp }}/paket/*.deb
+          if-no-files-found: error
 
   # Ubuntu oben bringt FFmpeg 8 mit. Debian 13 und LMDE 7 haben 7.1, das sich an manchen Stellen anders verhält.
   debian:
@@ -73,16 +84,17 @@ jobs:
         with:
           python-version: "3.13"
           architecture: x64
-      # FFmpeg in derselben Fassung wie in tools/fremde_teile.py, hier aber aus imageio-ffmpeg; WebView2 samt Prüfsumme wie dort
+      # Dieselben Dateien und Prüfsummen wie in tools/fremde_teile.py: Getestet wird mit dem FFmpeg, das im Paket liegt
       - name: FFmpeg und WebView2.h
         env:
           ABLAGE: ${{ runner.temp }}\bausteine
         run: |
           mkdir -p "$ABLAGE/ffmpeg"
           cd "$ABLAGE"
-          echo "imageio-ffmpeg==0.8.2 --hash=sha256:c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7" > rad.txt
-          python -m pip install --disable-pip-version-check --no-deps --only-binary :all: --require-hashes --target rad -r rad.txt
-          cp rad/imageio_ffmpeg/binaries/ffmpeg-win-*.exe ffmpeg/ffmpeg.exe
+          curl -fsSL --retry 3 -o ffmpeg.zip https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-31-12-43/ffmpeg-n9.1-70-g8012bd6348-win64-gpl-9.1.zip
+          echo "ba936c68e91db64e31774f1f01d91d205dbeb9f9832efd32d587ff6d71af009c *ffmpeg.zip" | sha256sum -c -
+          python -m zipfile -e ffmpeg.zip entpackt
+          cp entpackt/*/bin/ffmpeg.exe ffmpeg/ffmpeg.exe
           curl -fsSL --retry 3 -o wv.nupkg https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg
           echo "a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b *wv.nupkg" | sha256sum -c -
           python -m zipfile -e wv.nupkg webview2
@@ -100,9 +112,9 @@ jobs:
           # Einzeln und mit Zeitgrenze: Ein hängender Test soll nicht verdecken, was die anderen sagen.
           fehler=""
           for datei in tests/test_windows_*.py \
-              tests/test_{aufnahme,bibliothek,bild,bildfolge,einstellungen,fensterlage,grundlagen,info,kleinkopie,lange_aufnahme,laufwerk,motor,paket}.py \
+              tests/test_{aufnahme,bibliothek,bild,bildfolge,ebenen,einstellungen,fensterlage,grundlagen,info,kleinkopie,lange_aufnahme,laufwerk,motor,paket}.py \
               tests/test_{marke,programmname,protokoll,pruefliste,reste,seite,seite_einstellungen,seite_umwandeln,selbsttest,signalton,speicherplatz,sprache}.py \
-              tests/test_{sterne,testlauf,ton,tonrechnen,tonspuren,tonvorsprung,umwandler,update,verbinden,verwalten,vollbild,wasserzeichen,zweittaste}.py; do
+              tests/test_{sterne,stueck,testlauf,ton,tonrechnen,tonspuren,tonvorsprung,umwandler,update,verbinden,verwalten,vollbild,wasserzeichen,welle,zweittaste}.py; do
             echo "::group::$datei"
             timeout -k 5 400 python -X faulthandler -m unittest -v "$datei" || fehler="$fehler $datei"
             echo "::endgroup::"
@@ -116,3 +128,54 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python tools/windows_selbsttest.py --ohne-anzeige
+
+  # Clipsel-Setup.exe echt durchspielen, siehe tools/windows_setup_pruefung.py. Ein eigener Rechner: Er ist danach verbraucht, und die
+  # Tests oben warten nicht darauf.
+  windows-setup:
+    name: Windows-Setup
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Darüber wird installiert: 0.14.0, der erste Stand, dessen Setup sich mit dem NSIS für Windows bauen lässt. Fehlt er in einer Kopie
+      # des Repositorys, stellt die Prüfung eine ältere Fassung nach und sagt das.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        continue-on-error: true
+        with:
+          ref: 13bde55ee354e90fc3a9ac276efd1d87f7a1d053
+          path: aelter
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+          architecture: x64
+      # Das Abbild bringt kein NSIS mit. Im Paket liegen unverändert die Dateien von NSIS 3.13.
+      - name: NSIS
+        env:
+          ABLAGE: ${{ runner.temp }}\nsis
+        run: |
+          mkdir -p "$ABLAGE"
+          cd "$ABLAGE"
+          curl -fsSL --retry 3 -o nsis.nupkg https://api.nuget.org/v3-flatcontainer/nsis-tool/3.13.0/nsis-tool.3.13.0.nupkg
+          echo "11b9880836e6d25389a63d2d3f547fd8638c094e5bed4b7ae436e252f8511e3c *nsis.nupkg" | sha256sum -c -
+          python -m zipfile -e nsis.nupkg .
+          tools/makensis.exe -VERSION
+          echo "$ABLAGE\\tools" >> "$GITHUB_PATH"
+      - name: Setup durchspielen
+        env:
+          ABLAGE: ${{ runner.temp }}\setup
+        run: python tools/windows_setup_pruefung.py "$ABLAGE" aelter
+      # Im anderen Windows-Lauf überspringen sich die Tests, die NSIS brauchen.
+      - name: Tests mit NSIS
+        if: ${{ !cancelled() }}
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: python -X faulthandler -m unittest -v tests/test_paket.py

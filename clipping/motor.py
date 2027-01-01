@@ -22,6 +22,7 @@ from .abschnitte import (TONTEIL, Abschnitt, aufnahmename, clipname, gruppiere, 
 from .flaeche import Flaeche
 from .system import Bildschirm, Strom, vollbild_vorn
 from .einstellungen import Einstellungen, pufferlaenge
+from .pfade import lege_clipordner
 from .programmname import Namensfrage, mit_programm, ohne_programm, saeubere
 from .sprache import Satz, t
 
@@ -60,8 +61,11 @@ FORTSCHRITT_AB = 1.0  # erst wenn das Speichern einer Aufnahme so lange dauert, 
 OHNE_FFMPEG = Satz("FFmpeg fehlt, deshalb nimmt Clipsel nichts auf. Installiere das Paket „ffmpeg“ über die Paketverwaltung "
                    "deines Systems, dann beginnt die Aufnahme von selbst.")
 KEIN_VOLLBILD = Satz("Clipsel wartet auf ein Programm im Vollbild. Es gibt gerade keinen Clip zum Speichern.")
+# Damit sagt FFmpeg nur, dass etwas scheiterte. Was es war, steht in den Zeilen davor
+FOLGEN = ("Failed to configure output pad", "Error configuring filter graph", "Error requesting a frame from the filtergraph", "Error while filtering",
+          "Task finished with error", "Terminating thread with")  # dahinter kürzte FFmpeg 9.1 den Wortlaut
 _ZU = 10 ** 12  # als `_puffer_ab`: Kein Stück dieses Ordners kommt noch in einen Clip
-_ARTFELDER = ("fps", "aufloesung", "qualitaet", "quelle", "bereich")
+_ARTFELDER = ("fps", "aufloesung", "qualitaet", "quelle", "bereich", "rauschfilter")
 _log = logging.getLogger(__name__)
 
 
@@ -88,6 +92,12 @@ class Wartend:
 def _uhr() -> float:
     """Zählt gleichmäßig und auch im Ruhezustand weiter; `time.monotonic` steht unter Linux solange still."""
     return time.clock_gettime(time.CLOCK_BOOTTIME) if hasattr(time, "CLOCK_BOOTTIME") else time.monotonic()
+
+
+def _ursache(zeilen: list[str]) -> str:
+    """Die Zeilen aus FFmpegs Meldungen, die sagen, woran es lag."""
+    bis = next((i for i, zeile in enumerate(zeilen) if any(f in zeile for f in FOLGEN)), len(zeilen))
+    return " / ".join(zeilen[max(0, bis - 2):bis] or zeilen[:2])
 
 
 def _versetze(von: Path, nach: Path) -> None:
@@ -173,6 +183,7 @@ class Motor:
         self._fotos: list[tuple[float, float, Namensfrage]] = []  # (fällig, Unix-Zeit, Programm)
         self._programm: Namensfrage = ohne_programm  # vorn, als die Aufnahme begann
         self._fehlstarts = 0
+        self._verziehen = False  # eine zweite Umschaltung gleich nach der ersten zählte schon nicht
         self._gescheitert = False
         self._fruehestens = 0.0
         self._ohne_ffmpeg = False  # nur Linux; unter Windows liegt es dem Programm bei
@@ -228,6 +239,8 @@ class Motor:
         naechste_runde = 0.0
         while True:
             jetzt = time.monotonic()
+            if self._prozess is None and jetzt < self._fruehestens < naechste_runde:
+                naechste_runde = self._fruehestens  # sonst fehlte bis zu einer Sekunde mehr als nötig
             warten = min([0.2 if self._voll_seit is None else 0.1, max(0.0, naechste_runde - jetzt)] + [max(0.0, c[0] - jetzt) for c in (*self._clips, *self._fotos)])
             vorher = _uhr()
             try:
@@ -247,9 +260,10 @@ class Motor:
                     self._bearbeite(*auftrag)
                 gewechselt = self._pruefe_vollbild()  # vor allem, was Stücke aus dem Puffer nimmt
                 self._pruefe_prozess()
+                frei = self._gesperrt and self._prozess is None and not self._strom.gesperrt()  # gleich weiter, nicht erst mit der nächsten Runde
                 jetzt = time.monotonic()
                 self._faellige_clips(jetzt)
-                if jetzt >= naechste_runde or gewechselt or (auftrag and auftrag[0] != "clip"):
+                if jetzt >= naechste_runde or gewechselt or frei or (auftrag and auftrag[0] != "clip"):
                     naechste_runde = jetzt + 1.0
                     self._runde()
                 self._berichte()
@@ -471,6 +485,7 @@ class Motor:
         self._hole_nach(jetzt)
         self._strom.kuerze_meldungen()
         self._strom.halte_gleichlauf()
+        self._melde_ausfall()
         self._raeume_vorher()
         self._lagere_aus()
         # Ist vor einer Aufnahme alles weg, gibt es bis zu ihrem Ende nichts mehr aufzuräumen
@@ -481,11 +496,15 @@ class Motor:
             if weg and self._ab is None:
                 self._pruefe_laenge()
         gesperrt, self._gesperrt = self._gesperrt, self._strom.gesperrt()
+        if self._gesperrt and not gesperrt and self._prozess is None and self._fehlstarts:
+            _log.info("Jetzt zeigt Windows den gesperrten Bildschirm oder eine Sicherheitsabfrage, die Aufnahme wartet")
         if gesperrt and not self._gesperrt:
+            if self._prozess is None and not self._pausiert and self._ruht_seit is None:
+                _log.info("Der Bildschirm ist wieder frei, die Aufnahme geht weiter")
             self._sofort()
         self._wache(jetzt)
         if self._prozess is not None and jetzt - self._gestartet > GESUND_NACH and self._ohne < STOCKT_NACH:
-            self._fehlstarts, self._gescheitert = 0, False
+            self._fehlstarts, self._gescheitert, self._verziehen = 0, False, False
         if self._aufnahme is not None:
             if self._prozess is not None:
                 return  # während einer Aufnahme kein Neustart
@@ -552,10 +571,7 @@ class Motor:
         self._stand, self._ohne, self._geprueft, self._aufgeschoben = 0, 0.0, self._gestartet, 0
         self._geblickt = _uhr()  # die Wege zu prüfen dauert, aber davon kam nichts auf die Platte
         self._still = 0.0
-        ausfall = self._strom.neuer_ausfall()
-        if ausfall:
-            self._unterbrochen = False  # „läuft wieder“ käme gleich danach und verdrängte diesen Satz
-            self._sende("hinweis", {"text": ausfall})
+        self._melde_ausfall()
         ton = self._strom.hoerbar(werte)
         self._sorte = TONTEIL.join(" ".join(map(str, teil)) for teil in (
             (flaeche.breite, flaeche.hoehe, *(werte[n] for n in ("aufloesung", "fps", "qualitaet")), self._strom.sorte()),
@@ -568,12 +584,22 @@ class Motor:
             self._ab = 0
         return True
 
+    def _melde_ausfall(self) -> None:
+        """Linux weiß es gleich nach dem Start, Windows erst nach ein paar Sekunden, auch mitten im Betrieb."""
+        ausfall = self._strom.neuer_ausfall()
+        if ausfall:
+            self._unterbrochen = False  # „läuft wieder“ käme gleich danach und verdrängte diesen Satz
+            self._sende("hinweis", {"text": ausfall})
+
     def _sofort(self) -> None:
         """Vergisst frühere Fehlschläge: Der nächste Start wartet nicht."""
-        self._gescheitert, self._fehlstarts, self._fruehestens = False, 0, 0.0
+        self._gescheitert, self._fehlstarts, self._fruehestens, self._verziehen = False, 0, 0.0, False
 
-    def _fehlstart(self) -> None:
-        self._fehlstarts += 1
+    def _fehlstart(self, umgeschaltet: bool = False) -> None:
+        if umgeschaltet and self._fehlstarts == 1 and not self._verziehen:
+            self._verziehen = True  # geht der Bildschirm an, schaltet Windows oft zweimal kurz nacheinander um: Die Pause bleibt kurz
+        else:
+            self._fehlstarts += 1
         if self._fehlstarts > NEUSTARTS:
             if self._aufnahme is not None and not self._gescheitert:
                 self._fehlschlag("aufnahme", t("Die Aufnahme geht gerade nicht weiter. Das bisher Aufgenommene ist sicher, "
@@ -587,19 +613,25 @@ class Motor:
         if self._prozess is None or self._prozess.poll() is None:
             return
         code = self._prozess.returncode
-        zeilen = self._meldungen()
-        _log.error("FFmpeg endete unerwartet (Code %s): %s", code, zeilen[-1] if zeilen else "")
-        self._gesperrt = self._strom.gesperrt()
+        zeilen, lief = self._meldungen(), time.monotonic() - self._gestartet
+        self._gesperrt, umgeschaltet = self._strom.gesperrt(), self._strom.umgeschaltet("\n".join(zeilen))
+        grund = f"(Code {code} nach {lief:.0f} s): {_ursache(zeilen)}"
+        if self._gesperrt:
+            _log.log(logging.INFO if umgeschaltet else logging.WARNING, "Windows zeigt den gesperrten Bildschirm oder eine Sicherheitsabfrage, FFmpeg endete %s", grund)
+        elif umgeschaltet:
+            _log.warning("Windows hat den Bildschirm umgeschaltet oder die Grafikkarte zurückgesetzt, FFmpeg endete und beginnt neu %s", grund)
+        else:
+            _log.error("FFmpeg endete unerwartet %s", grund)
         self._brich_ab(t("Die Aufnahme wurde unterbrochen. Sie geht von selbst weiter, und alles bis hierhin ist sicher."))
         if self._gesperrt:
             return  # Windows hat den Bildschirm weggenommen, dafür kann der Aufnahmeweg nichts
-        self._werte_aus(time.monotonic() - self._gestartet, code, zeilen)
+        self._werte_aus(lief, code, zeilen, umgeschaltet)
 
-    def _werte_aus(self, lief: float, code: Optional[int], zeilen: list[str]) -> None:
+    def _werte_aus(self, lief: float, code: Optional[int], zeilen: list[str], umgeschaltet: bool = False) -> None:
         satz = self._strom.gescheitert(lief, code, "\n".join(zeilen))
         if satz:
             self._sende("hinweis", {"text": satz})
-        self._fehlstart()
+        self._fehlstart(umgeschaltet)
 
     def _meldungen(self) -> list[str]:
         assert self._ordner is not None
@@ -652,7 +684,7 @@ class Motor:
             return
         zeilen = self._meldungen()
         lief = max(0.0, jetzt - self._gestartet - self._ohne) if teile else 0.0
-        _log.error("FFmpeg läuft, liefert aber nichts mehr, und wird neu gestartet: %s", zeilen[-1] if zeilen else "")
+        _log.error("FFmpeg läuft, liefert aber nichts mehr, und wird neu gestartet: %s", _ursache(zeilen))
         self._stoppe_prozess(2.0)
         self._brich_ab(t("Die Aufnahme kam ins Stocken. Sie geht von selbst weiter, und alles bis hierhin ist sicher."))
         self._werte_aus(lief, None, zeilen)
@@ -1369,13 +1401,17 @@ class Motor:
 
     @staticmethod
     def _nur_lesbar(ordner: Path, gesehen: str) -> bool:
-        """Ist der Ordner da und erlaubt nur das Schreiben nicht? Anders als `beschreibbar` unterscheidet das die Gründe."""
+        """Ist der Ordner da, oder wenigstens der darüber, und erlaubt nur das Schreiben nicht? Anders als `beschreibbar` unterscheidet das
+        die Gründe."""
         if not speicherplatz.antwortet(ordner, SCHWEIGT) or speicherplatz.fehlt(ordner, gesehen):
             return False
         probe = ordner / f".{uuid.uuid4().hex}.teil"
         try:
+            lege_clipordner(ordner)  # beim ersten Clip gibt es ihn noch nicht, und schon das Anlegen kann verboten sein
             probe.touch(exist_ok=False)
             probe.unlink()
+        except FileNotFoundError:  # so meldet Windows etwa einen zu langen Pfad; auch da hilft nur ein anderer Ordner
+            return os.path.isdir(ordner) or os.path.isdir(ordner.parent)  # `Path.is_dir` wirft, wenn das Netzlaufwerk eben wegging
         except OSError as fehler:
             return fehler.errno in (errno.EACCES, errno.EPERM, errno.EROFS)
         return False

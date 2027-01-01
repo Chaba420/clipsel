@@ -4,9 +4,11 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest import mock
 from urllib.parse import urlparse
 from urllib.request import url2pathname
@@ -53,6 +55,34 @@ class Liste(unittest.TestCase):
     def test_name_ohne_gueltiges_utf8(self) -> None:
         mach_video(self.ordner / os.fsdecode(b"kaputt\xff.mp4"))
         self.assertEqual(len(self.bib.liste(self.ordner)), 1)
+
+    def test_eine_seltsame_datei_verdeckt_die_anderen_nicht(self) -> None:
+        for name in ("gut", "von 1969"):
+            mach_video(self.ordner / f"{name}.mp4")
+        os.utime(self.ordner / "von 1969.mp4", (-7200, -7200))  # Windows kann damit nicht rechnen
+        if os.name == "nt":  # ein Emoji, das ein anderes Programm beim Kürzen zerteilt hat; FFmpeg öffnet so eine Datei nicht
+            (self.ordner / "halb \ud83d.mp4").write_bytes(b"x")
+        self.assertEqual([c["name"] for c in self.bib.liste(self.ordner)], ["gut", "von 1969"])
+        self.bib.raeume(self.ordner)
+
+    def test_viele_unlesbare_halten_die_anderen_nicht_auf(self) -> None:
+        """Bis die letzte gelesen war, galt die erste wieder als ungelesen: FFmpeg lief ohne Ende, und ältere Clips kamen nie dran."""
+        for i in range(8):
+            (self.ordner / f"kaputt {i}.mp4").write_bytes(b"x%d" % i)
+        gut = self.ordner / "gut.mp4"
+        gut.touch()
+        os.utime(gut, (1000, 1000))
+        gelesen = []
+
+        def lies(pfad: Path) -> Any:
+            gelesen.append(pfad)
+            time.sleep(0.02)
+            return (2.0, False, True, 30.0) if pfad == gut else None
+        with mock.patch("clipping.bibliothek.NOCH_EINMAL", 0.05), mock.patch.object(self.bib, "_lies_angaben", lies):
+            while (offen := self.bib.uebersicht(self.ordner)[1]) and len(gelesen) < 200:
+                self.bib.lies(offen[0])
+        self.assertLess(len(gelesen), 200)
+        self.assertIn(gut, gelesen)
 
     def test_kaputte_und_fremde_dateien(self) -> None:
         (self.ordner / "kaputt.mp4").write_bytes(b"kein Video")
@@ -173,6 +203,20 @@ class Vorschaubild(unittest.TestCase):
             with self.subTest(name):
                 self.pruefe(name, 4, *wie)
 
+    def test_zwischendatei_laesst_sich_nicht_loeschen(self) -> None:
+        """Unter Windows hält ein Virenscanner sie manchmal fest. Der Clip gehört trotzdem in die Liste."""
+        echt = Path.unlink
+
+        def unlink(pfad: Path, missing_ok: bool = False) -> None:
+            if pfad.suffix == ".teil":
+                raise PermissionError(13, "belegt")
+            echt(pfad, missing_ok)
+        with tempfile.TemporaryDirectory() as t:
+            mach_video(Path(t) / "a.mp4")
+            with mock.patch.object(Path, "unlink", unlink), mock.patch("clipping.aufnahme.time.sleep"), self.assertLogs("clipping.aufnahme"):
+                clips = Bibliothek(Path(t) / "vorschau").liste(Path(t))
+        self.assertEqual([c["name"] for c in clips], ["a"])
+
     def test_sehr_kurz(self) -> None:
         for sekunden in (0.1, 0.034):  # das zweite ist ein einziges Bild: Dort fand nicht einmal der genaue Weg eines
             with self.subTest(sekunden):
@@ -194,6 +238,7 @@ class Vorschaubild(unittest.TestCase):
 
 class Wann(unittest.TestCase):
     def test_wann(self) -> None:
+        self.assertEqual(wann(9e11), "Datum unbekannt")  # so weit reicht kein Kalender
         jetzt = datetime(2026, 12, 27, 15, 0)
         for t, text in ((datetime(2026, 12, 27, 14, 2), "Heute, 14:02"), (datetime(2026, 12, 26, 16, 5), "Gestern, 16:05"),
                         (datetime(2026, 12, 1, 8, 0), "1. Dezember, 08:00"), (datetime(2025, 3, 4, 8, 0), "4. März 2025, 08:00")):

@@ -45,7 +45,7 @@ def mit_dejavu(vorlage: type, cls: type) -> None:
 
 @unittest.skipUnless(dejavu() and basis.CHROME and shutil.which("ffmpeg"), "braucht DejaVu, Chromium und FFmpeg")
 class Bearbeiten(unittest.TestCase):
-    js, warte, sende, breite, setUp = (getattr(basis.Bearbeiten, n) for n in ("js", "warte", "sende", "breite", "setUp"))
+    js, warte, sende, breite, reiter, setUp = (getattr(basis.Bearbeiten, n) for n in ("js", "warte", "sende", "breite", "reiter", "setUp"))
     tearDownClass = classmethod(basis.Bearbeiten.tearDownClass.__func__)
     test_im_ersten_fenster_verdeckt_speichern_nichts = basis.Bearbeiten.test_im_ersten_fenster_verdeckt_speichern_nichts
 

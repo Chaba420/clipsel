@@ -26,7 +26,7 @@ QUELLEN = Path(sprache.__file__).resolve().parent
 # Deutsches, das niemand zu lesen bekommt, der nicht ins Protokoll schaut, oder das kein Satz ist
 KEIN_SATZ = {"Clipsel-Schleife", "Das Bild steht still, eine Probe ist gerade nicht möglich", "über den Arbeitsspeicher", "…",
              "FFmpeg (%d) lässt sich nicht beenden", "kein Programm zum Abspielen gefunden (paplay, pw-play oder aplay)",
-             "keine Antwort", "Clipsel", "Description", "Static", "Hidden"}
+             "keine Antwort", "Clipsel", "Description", "Static", "Hidden", "von"}
 _DEUTSCH = re.compile(r"[äöüßÄÖÜ„“…]|\b(der|die|das|den|dem|ein|eine|kein|keine|ist|sind|nicht|und|oder|mit|von|zum|zur|im|für|noch|lang)\b")
 _WORT = re.compile(r"^[A-ZÄÖÜ][a-zäöüß]{3,}( [a-zäöüß]+)?$")  # als Beschriftung an einen Aufruf übergeben
 

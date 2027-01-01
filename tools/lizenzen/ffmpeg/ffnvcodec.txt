@@ -1,4 +1,4 @@
-[https://github.com/FFmpeg/nv-codec-headers.git, Stand eddcea9e27f6, Datei include/ffnvcodec/nvEncodeAPI.h]
+[https://github.com/FFmpeg/nv-codec-headers.git, Stand f2053071ea93, Datei include/ffnvcodec/nvEncodeAPI.h]
 
 /*
  * This copyright notice applies to this header file only:
@@ -26,5 +26,3 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * OTHER DEALINGS IN THE SOFTWARE.
  */
-
-/**

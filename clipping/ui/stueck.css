@@ -1,0 +1,16 @@
+/* Tempo, Lautstärke und Zoom für ein einzelnes Stück */
+#seite-bearbeiten .stueckort{display:flex;flex-direction:column;gap:10px}
+#seite-bearbeiten .stueckort h2,#seite-bearbeiten .stueckort .grund{margin:0}
+#seite-bearbeiten .stueckort .wahl{margin-top:8px}
+#seite-bearbeiten .stueckschild{display:block;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+#seite-bearbeiten .stueckschild .regler{margin-top:6px}
+#seite-bearbeiten .zoomstelle{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
+#seite-bearbeiten .zoomstelle .stueckschild{font-size:14px;font-weight:400}
+#seite-bearbeiten .zoomstelle .regler{margin-top:2px}
+#seite-bearbeiten .zoomstelle .grund{grid-column:1/-1}
+#seite-bearbeiten .zoombar video{cursor:grab;touch-action:none!important}
+#seite-bearbeiten .zoombar video:active{cursor:grabbing}
+/* Die Schilder unten links in ihrem Stück; was nicht hineinpasst, fällt weg */
+#seite-bearbeiten .schilder{position:absolute;inset:0;pointer-events:none}
+#seite-bearbeiten .schilder div{position:absolute;bottom:4px;height:18px;padding-left:7px;display:flex;flex-wrap:wrap;gap:4px;overflow:hidden}
+#seite-bearbeiten .schilder span{height:18px;padding:0 5px;border-radius:4px;background:#0e1011d9;color:#fff;font-size:12px;line-height:18px;font-weight:600;white-space:nowrap}

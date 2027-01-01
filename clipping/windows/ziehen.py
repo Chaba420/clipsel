@@ -127,8 +127,11 @@ def _esc() -> bool:
     return bool(_GetAsyncKeyState(_VK_ESCAPE) & 0x8001)
 
 
-def zugquelle(abgebrochen: Callable[[], bool] = lambda: False, entschieden: Callable[[], None] = lambda: None) -> ComObjekt:
-    """Sagt OLE, wann der Zug zu Ende ist: Loslassen legt ab, Esc bricht ab. Danach fragt OLE nicht mehr, `entschieden` läuft genau dann."""
+def zugquelle(abgebrochen: Callable[[], bool] = lambda: False, entschieden: Callable[[], None] = lambda: None,
+              zu_spaet: Callable[[], bool] = lambda: False) -> ComObjekt:
+    """Sagt OLE, wann der Zug zu Ende ist: Loslassen legt ab, Esc bricht ab. Danach fragt OLE nicht mehr, `entschieden` läuft genau dann.
+
+    `zu_spaet`: Die Taste ist schon länger oben, OLE war so lange aufgehalten, etwa von einem Dialog."""
     los: Optional[float] = None  # seit wann die Taste oben ist, obwohl OLE sie noch für gedrückt hält
 
     def weiter(esc: int, tasten: int) -> int:
@@ -139,7 +142,7 @@ def zugquelle(abgebrochen: Callable[[], bool] = lambda: False, entschieden: Call
         if _gedrueckt():  # auch wenn OLE es noch nicht weiß: Den Druck hat WebView2 bekommen, nicht unser Thread
             los = None
         elif not tasten & _MK_LBUTTON:
-            return DROP
+            return CANCEL if zu_spaet() else DROP
         elif los is None:
             los = time.monotonic()
         elif time.monotonic() - los > _NACHZUEGLER:
@@ -176,10 +179,13 @@ class _Wache:
             if _GetGUIThreadInfo(thread, ctypes.byref(info)) and info.hwndCapture:  # das unsichtbare Fenster von OLE
                 _PostMessageW(info.hwndCapture, _WM_MOUSEMOVE, _MK_LBUTTON, 0)
 
+    def zu_spaet(self) -> bool:
+        return self._los > _NACHZUEGLER * 1000
+
     def _sieh_nach(self) -> None:
         self._laeuft.set()
         self._los = 0 if _gedrueckt() else self._los + _BLICK_MS
-        if self._los > _NACHZUEGLER * 1000 or _esc() or self._abgebrochen():
+        if self.zu_spaet() or _esc() or self._abgebrochen():
             _PostMessageW(_GetCapture(), _WM_KEYDOWN, _VK_ESCAPE, 1)
 
     def halte_an(self) -> None:
@@ -219,7 +225,7 @@ def ziehe(pfade: Sequence[Path], abgebrochen: Callable[[], bool] = lambda: False
     if not _gedrueckt():  # schon losgelassen: Für die Seite war es dann ein Klick
         return
     wache = _Wache(abgebrochen)
-    daten, quelle, wirkung = datenobjekt(pfade), zugquelle(abgebrochen, wache.halte_an), w.DWORD()
+    daten, quelle, wirkung = datenobjekt(pfade), zugquelle(abgebrochen, wache.halte_an, wache.zu_spaet), w.DWORD()
     try:
         with wache:
             hr = _DoDragDrop(daten.zeiger, quelle.zeiger, DROPEFFECT_COPY, ctypes.byref(wirkung))

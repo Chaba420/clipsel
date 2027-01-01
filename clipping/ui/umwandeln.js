@@ -23,7 +23,7 @@
     mov: t('MOV passt zu Apple und vielen Schnittprogrammen.'),
     avi: t('AVI ist für ältere Programme und Geräte.'),
     gif: t('GIF ist ein bewegtes Bild ohne Ton, gut für kurze Ausschnitte.'),
-    mp3: t('MP3 spielt jedes Gerät.'),
+    mp3: t('MP3 spielt fast jedes Gerät.'),
     m4a: t('M4A klingt bei gleicher Größe meist etwas besser als MP3.'),
     opus: t('Opus klingt auch klein sehr gut, nicht jedes Gerät spielt es ab.'),
     ogg: t('OGG ist ein freies Format, oft in Spielen.'),

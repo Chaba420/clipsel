@@ -142,13 +142,14 @@ class ImAblauf(unittest.TestCase):
             return messer[-1]
         liste = [{"id": "a", "name": "A"}]
         with tempfile.TemporaryDirectory() as t, mock.patch.object(ablauf, "Pegelmesser", neuer), \
-                mock.patch.object(ablauf, "mikrofone", return_value=liste) as lies:
+                mock.patch.object(ablauf, "mikrofone", return_value=liste) as lies, mock.patch.object(ablauf, "rauschfilter_da", return_value=False):
             p = Probe(Path(t) / "e.json")
             p.nachricht("einstellungen_offen", {"an": True})
             for faden in threading.enumerate():
                 if faden.name == "mikrofone":
                     faden.join(5)
             self.assertIn({"typ": "stand", "mikrofone": liste}, p.gesendet)
+            self.assertIn({"typ": "stand", "rauschfilter": False}, p.gesendet)  # ohne diese Nachricht fehlt der Schalter
             self.assertEqual(messer, [])  # Mikrofon aus: niemand hört zu
             p.nachricht("setze", {"name": "mikrofon", "wert": True})
             p.nachricht("setze", {"name": "mikrofon_geraet", "wert": "a"})
@@ -162,6 +163,8 @@ class ImAblauf(unittest.TestCase):
             p.nachricht("setze", {"name": "mikrofon_laut", "wert": 200})
             self.assertEqual(len(messer), 2)
             self.assertEqual(p.motor.neu_einstellen.call_count, 3)
+            p.nachricht("setze", {"name": "rauschfilter", "wert": True})
+            self.assertEqual((p.motor.neu_einstellen.call_count, len(messer)), (4, 2))
             p.nachricht("einstellungen_offen", {"an": False})
             messer[1].beende.assert_called_once_with()
             self.assertIsNone(p.pegelmesser)

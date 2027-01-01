@@ -1,4 +1,4 @@
-[https://github.com/libass/libass.git, Stand b2fe9d877067, Datei COPYING]
+[https://github.com/libass/libass.git, Stand cd8fce77b7d7, Datei COPYING]
 
 ISC License
 

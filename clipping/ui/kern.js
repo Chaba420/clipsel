@@ -33,8 +33,24 @@ const App = (() => {
     if (!e.repeat) gedrueckt = e.target;
     else if (e.target !== gedrueckt && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); }
   }, true);
+  // Der zweite Klick eines Doppelklicks gilt dem ersten Ziel. Ist an der Stelle inzwischen eine andere Ansicht, träfe er etwa einen
+  // fremden Clip oder die Zeitleiste. Erkannt am Ort, denn `pointerdown` zählt nicht mit.
+  const DOPPELKLICK = 500;
+  let ansichtSeit = -Infinity, davor = { x: 0, y: 0, zeit: -Infinity }, schluckt = false;
+  const neueAnsicht = () => { ansichtSeit = performance.now(); };
+  document.addEventListener('pointerdown', (e) => {
+    const zeit = performance.now();
+    schluckt = ansichtSeit >= davor.zeit && zeit - davor.zeit < DOPPELKLICK && Math.hypot(e.clientX - davor.x, e.clientY - davor.y) < 5;
+    if (!schluckt) davor = { x: e.clientX, y: e.clientY, zeit };
+  }, true);
+  for (const art of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick']) {
+    document.addEventListener(art, (e) => {
+      if (schluckt && (art !== 'click' || e.detail)) { e.preventDefault(); e.stopPropagation(); }  // ohne `detail` kommt er von der Tastatur
+    }, true);
+  }
   const gehe = (seite) => {
     const gewechselt = seite !== hier;
+    if (gewechselt) neueAnsicht();
     if (gewechselt && hier === 'clips') clipsRolle = window.scrollY;
     hier = seite;
     if (seite !== 'einstellungen') merke('beginn', null);
@@ -72,6 +88,7 @@ const App = (() => {
     if (n.typ === 'gehe') return gehe(n.seite);
     if (n.typ === 'gezogen') { rest = haelt; hinaus = haelt = false; return; }
     if (n.typ === 'pegel') return document.dispatchEvent(new CustomEvent('pegel', { detail: n.wert }));
+    if (n.typ === 'welle') return document.dispatchEvent(new CustomEvent('welle', { detail: n }));
     if (n.typ === 'vorschau') return bildner.forEach((f) => f(n.pfad, n.bild));
     if (n.typ === 'stern') {  // von Python und, damit es sofort zu sehen ist, schon vom Klick in clips.js
       const c = (stand.clips || []).find((x) => x.pfad === n.pfad);
@@ -108,6 +125,7 @@ const App = (() => {
   const TASTENWORTE = {
     Strg: t('Strg'), Umschalt: t('Umschalt'), Druck: t('Druck'), Rollen: t('Rollen'), Einfg: t('Einfg'), Entf: t('Entf'),
     Pos1: t('Pos1'), Ende: t('Ende'), 'Bild auf': t('Bild auf'), 'Bild ab': t('Bild ab'),
+    ...(window.chrome && window.chrome.webview ? { Super: t('Windows-Taste') } : {}),  // wie in tastennamen.py
   };
   const taste = (name) => String(name || '').split('+').map((wort) => TASTENWORTE[wort] || wort).join(' + ');
   const laenge = (sekunden) => (sekunden < 60 ? sekunden + ' s' : sekunden / 60 + ' min');
@@ -130,7 +148,7 @@ const App = (() => {
     if (rate < 2.5e6) return t('Bei dieser Länge wird das Bild kleiner und sichtbar unschärfer, damit es in {mb} MB passt.', { mb });
     return t('Damit es in {mb} MB passt, kann das Bild etwas kleiner und unschärfer werden.', { mb });
   };
-  return { stand, senden, toast, gehe, ziehHinaus, ziehtHinaus: () => hinaus, fange, empfange, merke, gemerkt, zeit, zahl, taste, laenge, pufferlaenge, GROESSEN, mitGroesse, groessenSatz, beiAenderung: (f) => hoerer.push(f), beiOeffnen: (f) => oeffner.push(f), bearbeite, waehleTaste, zumUmwandeln, beiBearbeiten: (f) => bearbeiter.push(f), beiUmbenannt: (f) => umbenenner.push(f), beiVorschau: (f) => bildner.push(f) };
+  return { stand, senden, toast, gehe, neueAnsicht, rolleClips: (y) => { clipsRolle = y; }, ziehHinaus, ziehtHinaus: () => hinaus, fange, empfange, merke, gemerkt, zeit, zahl, taste, laenge, pufferlaenge, GROESSEN, mitGroesse, groessenSatz, beiAenderung: (f) => hoerer.push(f), beiOeffnen: (f) => oeffner.push(f), bearbeite, waehleTaste, zumUmwandeln, beiBearbeiten: (f) => bearbeiter.push(f), beiUmbenannt: (f) => umbenenner.push(f), beiVorschau: (f) => bildner.push(f) };
 })();
 window.App = App;
 

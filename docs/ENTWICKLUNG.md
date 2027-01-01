@@ -16,12 +16,14 @@ Clipsel besteht aus einem gemeinsamen Ablauf und je einer dünnen Schicht für L
 | `clipping/umwandler.py`, `clipping/werkbank.py` | Umwandeln und Schneiden, dazu die Dateiliste und die Prüfung der Aufträge |
 | `clipping/verbinden.py` | Zusammenfügen, der rechnende Teil: Maß, Bildrate, Filter und ob die Bilder unverändert bleiben dürfen |
 | `clipping/kleinkopie.py` | „Klein kopieren“: kleine Fassungen anlegen, wiederfinden, kopieren und aufräumen |
+| `clipping/ebenen.py` | Text im Bild: Prüfung der PNG aus der Seite, Zeiten und Filter |
 | `clipping/wasserzeichen.py`, `clipping/ui/wasserzeichen.png` | Das Wasserzeichen: Maß, Lage und Filter; das Bild erzeugt `tools/wasserzeichen.py` |
-| `clipping/update.py` | „Nach Updates suchen“: fragt auf Klick bei GitHub nach der neuesten Version. Die einzige Datei mit Internetadressen |
+| `clipping/update.py` | „Nach Updates suchen“: fragt auf Klick bei GitHub nach der neuesten Version. Die einzige Datei mit Internetadressen; unter Windows fragt für sie `clipping/windows/netz.py` |
 | `clipping/info.py` | Die Angaben, die „Angaben kopieren“ unten in den Einstellungen kopiert |
 | `clipping/hdr.py` | Erkennt HDR-Videos und nennt die Filter, die sie an SDR anpassen |
 | `clipping/prozess.py`, `clipping/reste.py` | Umgang mit FFmpeg als Prozess, seinen Meldungen und den Zwischendateien, die nach einem Absturz liegen bleiben |
 | `clipping/bibliothek.py` | Die Clip-Liste mit Dauer und Vorschaubildern |
+| `clipping/welle.py` | Die Tonwelle für die Zeitleiste im Editor |
 | `clipping/sterne.py` | Welche Clips einen Stern haben |
 | `clipping/verwalten.py` | Clips umbenennen, ohne etwas zu überschreiben |
 | `clipping/programmname.py`, `clipping/vordergrund.py` | Der Programmname im Clip-Namen, wenn er eingeschaltet ist, und ob ein Programm im Vollbild zu sehen ist |
@@ -31,12 +33,13 @@ Clipsel besteht aus einem gemeinsamen Ablauf und je einer dünnen Schicht für L
 | `clipping/sprache.py`, `clipping/englisch.py` | Deutsch oder Englisch: die Wahl und die Übersetzungen zu allem, was aus Python kommt |
 | `clipping/speicherplatz.py` | Warnt einmal, bevor auf dem Datenträger der Clips oder des Puffers der Platz ausgeht |
 | `clipping/linuxstart.py` | Nur Linux: Autostart, Eintrag im Anwendungsmenü und das Ende, wenn das Terminal zugeht |
+| `clipping/deinstallieren.py`, `clipping/windows/deinstallieren.py` | „Clipsel deinstallieren“, nur in der installierten Fassung: die Rückfrage für beide Systeme, das Entfernen und Aufräumen mit dem .deb und der Start von `Deinstallieren.exe` |
 | `clipping/signalton.py`, `clipping/toene/` | Die beiden Signaltöne, erzeugt von `tools/signaltoene.py` |
 | `clipping/ui/` | Die Seite im Hauptfenster: HTML, CSS und JavaScript ohne Framework |
 | `clipping/programm.py`, `hauptfenster.py`, `clipfenster.py`, `anzeige.py`, `bereich.py`, `tasten.py`, `zwischenablage.py`, `papierkorb.py`, `bildschirm.py`, `strom.py` | Fenster, Tasten, Bildschirm und Aufnahme unter Linux mit GTK 3, WebKitGTK und Xlib |
 | `clipping/windows/` | Dasselbe unter Windows mit `ctypes`: Win32, WebView2 und WASAPI |
 | `tests/` | Alle Tests |
-| `tools/` | Paketbau für Linux und Windows, fremde Teile und ihre Lizenzen, Installationsprogramm, Selbsttest für Windows, Bildschirmfotos und das Erzeugen der Signaltöne und des Wasserzeichens |
+| `tools/` | Paketbau für Linux und Windows, fremde Teile und ihre Lizenzen, Installationsprogramm, Selbsttest für Windows, Bildschirmfotos und das Erzeugen der Signaltöne, des Wasserzeichens und des Modells gegen Störgeräusche |
 
 ### Wie ein Clip entsteht
 
@@ -97,7 +100,9 @@ Auch eine umgestellte Uhr des Computers (ab 0,2 Sekunden, `_pruefe_uhr`) beginnt
 
 `Motor._neueste` merkt sich die letzten und fragt nur nach dem nächsten, statt den Ordner mehrmals je Sekunde ganz zu lesen. Wie groß die Stücke sind, liest `aufnahme.groessen` in einem Zug aus der Ordnerliste: Einzeln gefragt dauert das bei 300 Stücken unter Wine etwa dreißigmal so lang.
 
-Unter Windows kommt der nächste Bildweg dran, wenn einer binnen 10 Sekunden scheitert oder binnen 10 Minuten zweimal hängt, und nach 10 Minuten darf der bessere wieder an die Reihe. Schaltet Windows den Bildschirm um oder sperrt ihn, gilt das bis zu dreimal hintereinander nicht als Fehler des Wegs. Solange der gesperrte Bildschirm oder eine UAC-Abfrage vorn liegt, startet der Motor nichts neu.
+Unter Windows kommt der nächste Bildweg dran, wenn einer binnen 10 Sekunden scheitert oder binnen 10 Minuten zweimal hängt, und nach 10 Minuten darf der bessere wieder an die Reihe. Schaltet Windows den Bildschirm um oder sperrt ihn, gilt das bis zu viermal hintereinander nicht als Fehler des Wegs. Solange der gesperrte Bildschirm oder eine UAC-Abfrage vorn liegt, startet der Motor nichts neu. Fünfmal je Sekunde sieht er nach, ob der Bildschirm wieder frei ist.
+
+Geht ein Bildschirm nach längerer Zeit wieder an, endete FFmpeg auf dem geprüften PC jedes Mal zweimal im Abstand von 2 bis 3 Sekunden. Ob noch eine Umschaltung folgt, ist vorher nicht zu sehen, und auf Verdacht zu warten, kostete nach jeder anderen Unterbrechung Zeit. Deshalb startet der Motor gleich und wartet auch nach der zweiten nur 0,5 Sekunden statt 2 (`_verziehen`). Im Protokoll steht ein Ende durch Windows als Warnung, bei gesperrtem Bildschirm oder UAC-Abfrage nur als Info, mit der Zeile von FFmpeg, die den Grund nennt (`_ursache`).
 
 Geht mit einem Encoder der Grafikkarte gar nichts mehr (dreimal hintereinander scheitert die Probe jedes Wegs, oder jeder Weg versagt im Betrieb), übernimmt der nächste Encoder, zuletzt der Prozessor. Das gilt nur, wenn es mit ihm wirklich geht, sonst liegt es nicht am Encoder. Nach einer Minute sieht ein eigener Thread nach, ob der bessere wieder da ist, danach in doppelt so langen Abständen bis zu einer Stunde. Es zählt die Probe mit dem echten Bild. Der Wechsel zurück leert einmal den Puffer und kommt nie während einer Aufnahme. Scheitert der bessere binnen 10 Minuten wieder, ist sofort der andere dran. Mit NVENC als erstem Encoder wird nie nachgesehen.
 
@@ -173,6 +178,36 @@ Die Aufnahme eines HDR-Bildschirms bleibt unverändert. `ddagrab` und `gfxcaptur
 
 Wird das Terminal geschlossen, schickt der Kernel SIGHUP an die ganze Prozessgruppe, also auch an FFmpeg. Clipsel sperrt das Signal, bevor GTK seine ersten Threads startet, und holt es in einem eigenen Thread ab. Threads und Kindprozesse erben die Sperre, deshalb läuft FFmpeg weiter, bis der Motor es ordentlich beendet. Meldungen ans verschwundene Terminal gehen nach `/dev/null`. Mit `nohup` gestartet läuft Clipsel weiter.
 
+### Clipsel deinstallieren unter Linux
+
+Den Knopf gibt es nur, wenn das laufende Programm in `/usr/share/clipsel` liegt. `clipping/deinstallieren.py` startet nach der Rückfrage `pkexec apt-get … remove clipsel`. Das Passwort fragt das System, Clipsel sieht es nie. `--no-purge` und `--no-auto-remove` gelten auch gegen eine andere Vorgabe in `apt.conf`: Ohne sie nähme apt dort alles mit, was es gerade für überflüssig hält.
+
+- **Erst das Paket, dann der Rest.** Gelöscht wird erst, wenn die Programmdateien wirklich weg sind. Bis dahin läuft alles weiter, auch der Puffer, und nach einem Abbruch ist nichts anders. Danach endet Clipsel wie immer: Eine laufende Aufnahme wird gespeichert, dann erst räumt `_raeume_auf`.
+- **Was danach noch gebraucht wird, ist geladen.** Alle Module lädt schon der Start (`test_deinstallieren.Geladen`), die Seite steht, und FFmpeg, Python und GTK sind eigene Pakete.
+- **Nur Eigenes.** Im Puffer gehen die Ordner des Motors, bei Vorschaubildern und kleinen Fassungen nur Namen, wie Clipsel sie vergibt, bei den Webdaten die Ordner von WebKit. Verweise, andere Laufwerke, der Clip-Ordner und alles, was wie ein Clip heißt, bleiben, auch mitten darin. Zuvor schließt Clipsel die Seite, sonst legt WebKit seinen Ordner gleich wieder an.
+- **Ungespeichertes bleibt.** Clips und Aufnahmen, die noch eine Marke haben, bleiben im Puffer, und ein wieder installiertes Clipsel speichert sie. Die Rückfrage nennt sie; ging erst das letzte Speichern schief, sagt es ein Fenster am Schluss.
+- **Beim Testen nie echt.** Die Tests ersetzen `BEFEHL` durch eine Attrappe, und eine Wache im Testprozess lässt keinen Befehl durch, der etwas entfernen könnte.
+
+### Clipsel deinstallieren unter Windows
+
+Den Knopf gibt es nur, wenn das laufende Programm die installierte Fassung ist: `InstallLocation` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Clipsel` nennt seinen eigenen Ordner, und `Deinstallieren.exe` liegt darin. In der ZIP-Fassung, im Quelltext und mit `CLIPSEL_ORDNER` fehlt er, sonst träfe er ein anderes Clipsel.
+
+- **Clipsel löscht selbst nichts.** Nach der Rückfrage startet `clipping/windows/deinstallieren.py` nur `Deinstallieren.exe`. Das fragt noch einmal, bittet dann das laufende Clipsel, sich zu beenden, und wartet dabei auf eine offene Aufnahme (`beendeClipsel` in `tools/clipsel.nsi`). Bis dahin läuft alles weiter. Ein Abbruch dort ist von außen nicht zu erkennen, deshalb ist der Knopf gleich nach dem Start wieder da.
+- **Was bleibt.** Clips, Einstellungen, Sterne und alles in `%LOCALAPPDATA%\clipsel`, also auch Ungespeichertes. Einen Haken zum Löschen der Einstellungen gibt es hier nicht. Ändert sich das in `clipsel.nsi`, muss auch der Text der Rückfrage anders werden.
+- **Beim Testen nie echt.** `tests/test_windows_deinstallieren.py` startet nur eine Attrappe im Testordner. Eine Wache im Testprozess lässt weder ein anderes Deinstallationsprogramm noch ein Schreiben bei den installierten Programmen in der Registrierung durch.
+
+### Nach Updates suchen unter Windows
+
+Die Anfrage geht über WinHTTP (`clipping/windows/netz.py`), nicht über Pythons `ssl`. Das brächte gut 7 MB mit OpenSSL ins Paket, und jede Lücke darin verlangte eine neue Fassung von Clipsel. Mit WinHTTP kommen Verschlüsselung (TLS 1.2 oder 1.3), Zertifikate und Proxy von Windows und werden mit ihm aktualisiert. Die Zusagen sind dieselben wie unter Linux:
+
+- Mitgeschickt werden nur die Zeilen aus `KOPF`, dazu `Host` und `Connection`. Cookies und jede Anmeldung, auch die am Proxy, sind abgeschaltet.
+- Weiterleitungen folgt `hole` selbst und nur auf https, höchstens fünfmal.
+- `WinHttpReadData` wartet, bis der ganze Puffer voll ist. Deshalb fragt `hole` vorher, wie viel da ist, sonst käme es bei einem tröpfelnden Server nie zur Prüfung der Frist.
+
+Eine Version zählt unter Windows nur als Update, wenn sie `Clipsel-Setup.exe` oder `Clipsel-Windows.zip` mitbringt (`FUER_WINDOWS`). Sonst steht dort „Version X gibt es noch nicht für Windows.“, ohne Knopf zur Download-Seite. Gefragt wird nur nach der neuesten Veröffentlichung: Eine ältere mit Windows-Datei, die noch neuer ist als die eigene, erwähnt Clipsel nicht.
+
+Die Download-Seite öffnet `os.startfile` mit einem Arbeitsordner außerhalb von Clipsel, ebenso `dialoge.oeffne_ordner` den Clip-Ordner. Ein Browser oder Dateimanager, der damit erst startet, hielte sonst den Programmordner fest, und der ließe sich nicht entfernen.
+
 ### Symbol und Autostart unter Windows
 
 `clipping/windows/leiste.py` zeigt das Symbol neben der Uhr. Sein Menü schickt dieselben Nachrichten wie die Knöpfe der Seite. Fehlt die Leiste noch oder startet der Explorer neu, legt Clipsel das Symbol später wieder an.
@@ -184,6 +219,8 @@ Die Taskleiste erkennt Clipsel an der Kennung `Clipsel.Programm`. Sie steht am P
 Ob Clipsel mit Windows startet, steht nur in der Registrierung: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, Name `Clipsel`. Diesen Wert setzen der Schalter in den Einstellungen und das Installationsprogramm. Der Task-Manager merkt sich ein Abschalten unter `…\Explorer\StartupApproved\Run`, auch das beachtet `clipping/windows/autostart.py`. Im Quelltext und mit `CLIPSEL_ORDNER` gibt es den Schalter nicht, damit eine Probe den echten Eintrag nie ändert. Ein Eintrag, dessen Programm es nicht mehr gibt, zählt als aus.
 
 Das Installationsprogramm ersetzt die Fassung dort, wo sie liegt (`InstallLocation` in der Registrierung), auch in einem mit `/D` gewählten Ordner. Einen vorhandenen Autostart stellt es auf die neue Fassung um, auch wenn er bisher zu einer ZIP-Fassung gehörte. Beim Entfernen bleibt er nur stehen, wenn sein Programm noch da ist. Ein gelöschtes Symbol auf dem Desktop kommt beim Aktualisieren nicht wieder. Clipsel endet vorher von selbst und speichert dabei eine offene Aufnahme; dauert das länger als 15 Sekunden, fragt das Installationsprogramm nach (mit `/S` endet es mit Code 2) und hat bis dahin nichts verändert.
+
+Dasselbe gilt, wenn jemand eine Datei der alten Fassung offen hat oder ein Programm daraus läuft, etwa der Selbsttest: `warteAufDateien` sieht nach, bevor etwas gelöscht wird, und wartet bis zu fünf Sekunden. Gefragt wird nach jeder Datei einzeln und nicht durch probeweises Umbenennen der Ordner, denn das scheitert schon an einem Explorer, der dort nur zusieht. Kommt jemand danach noch dazwischen, ist die Fassung halb ersetzt, aber wegen `AllowSkipFiles off` endet das Setup auch dann mit Code 2. Ab Werk übergeht NSIS die Datei mit `/S` und meldet Erfolg. Ein zweiter Lauf bringt alles in Ordnung.
 
 Belegt ein anderes Programm eine Taste, versucht es Clipsel wieder, sobald sein Fenster nach vorn kommt (Windows) oder die „Einstellungen“ aufgehen (`Ablauf.versuche_tasten`).
 
@@ -197,6 +234,8 @@ Belegt ein anderes Programm eine Taste, versucht es Clipsel wieder, sobald sein 
 
 Wechselt unter Windows das Tongerät oder wird es abgezogen, sucht `clipping/windows/ton.py` von selbst das nächste und füllt die Zeit dazwischen mit Stille. Das Gerät hat dafür einen eigenen Thread: Liegt der Ton in der Pipe mehr als etwa 0,25 Sekunden zurück, hält FFmpeg auch das Bild an. Stockt das Gerät kürzer als 0,3 Sekunden, wartet der Schreiber, statt schon Stille zu schreiben: Sonst ginge unter Last echter Ton verloren. Das kostet je Stocken höchstens ein paar wiederholte Bilder.
 
+Fehlt das eingeschaltete Mikrofon fünf Sekunden lang (`AUSFALL_NACH`), sagt es derselbe Hinweis wie unter Linux, je Ausfall einmal. FFmpeg läuft dabei weiter, die Spur ist so lange still. Für den Computerton gibt es unter Windows keinen Hinweis, es steht nur im Protokoll.
+
 Ist ein Bildschirm unter Windows gedreht, fällt `ddagrab` weg: Die Desktop Duplication API liefert das Bild ungedreht, und FFmpeg 9.0.2 dreht nur den Mauszeiger mit (`vsrc_ddagrab.c`). Der Clip läge auf der Seite, und ein Bereich zeigte die falsche Stelle. `lies_dxgi` nennt dafür keinen Ausgang, dann ist `gfxcapture` der erste Weg.
 
 Unter Windows probiert `clipping/windows/strom.py` die Wege kurz aus und nimmt den ersten, der funktioniert. Beim Umwandeln gilt für MP4, MKV und MOV unter Windows dieselbe Reihenfolge der Encoder, unter Linux nur NVENC. AMF und Quick Sync müssen vorher eine Probe bestehen, die Clipsel sich merkt. Scheitern sie später doch oder kommen sie 60 Sekunden nicht voran, übernimmt still der Prozessor, und vor dem nächsten Auftrag gibt es eine neue Probe. Bei der Aufnahme folgen hinter ihren Bildwegen dieselben mit `libx264`.
@@ -204,6 +243,8 @@ Unter Windows probiert `clipping/windows/strom.py` die Wege kurz aus und nimmt d
 Solange die Grafikkarte kodiert, soll das Bild nicht vorher auf dem Prozessor umgerechnet werden. In einer Messung unter Linux (2560 × 1440, 60 Bilder pro Sekunde, NVENC, normaler Desktop ohne Spiel) brauchte FFmpeg mit dieser Umrechnung einen ganzen Prozessorkern, ohne sie etwa 13 Prozent eines Kerns. Das war je ein einzelner Lauf auf einem Rechner und lässt sich nicht verallgemeinern.
 
 Bei 1080p und 720p verkleinert unter Windows möglichst die Grafikkarte. `ddagrab` braucht dafür `scale_d3d11`, und das gibt nur NV12 oder P010 aus (`scale_d3d11_configure_processor` in `vf_scale_d3d11.c`, FFmpeg 9.0.2). Auf einer RTX 4060 ließ sich die NV12-Textur nicht anlegen (Fehler 80070057, Ursache nicht geklärt). `gfxcapture` kommt ohne diesen Filter aus: Es zeichnet das Bild mit `resize_mode` selbst in der gewünschten Größe (`render_capture_to_frame` in `vsrc_gfxcapture_winrt.cpp`), in derselben Art von Textur wie ohne Verkleinern. `width` und `height` müssen dann feste Zahlen sein. Bei einem Fenster kommen sie vom Maß ohne Rahmen, und `scale_aspect` hält das Seitenverhältnis, auch wenn sich das Fenster gerade ändert; dabei kann rechts oder unten eine schwarze Linie bleiben. Ein Bereich braucht zusätzlich die Ränder rechts und unten. Der Weg über den Arbeitsspeicher verkleinert weiter mit `scale` und bleibt als unabhängiger Ersatz.
+
+**Farbangaben.** NVENC und `scale` (vor `libx264`) rechnen das RGB des Bildschirms nach BT.601 um. Das muss vollständig im Strom stehen (`aufnahme.FARBANGABEN`): Fehlen Matrix oder Primärfarben, raten WebView2 und Browser nach der Größe des Bilds, und Orange (255, 90, 77) erschien als (255, 105, 74). `ddagrab` und `gfxcapture` kennzeichnen ihre Bilder selbst, mit NVENC reicht das. `tests/test_aufnahme.py` vergleicht Angaben und Rechnung. Für AMF und Quick Sync ist beides nicht gemessen, dort schreibt Clipsel nichts vor.
 
 ### Ton darf das Bild nicht anhalten
 
@@ -226,6 +267,17 @@ Computerton und Mikrofon haben meist je eine eigene Uhr, und `amix` zählt nur A
 
 `amix` sieht auch nicht auf die Anfänge: Er legt die ersten Abtastwerte beider Eingänge aufeinander. FFmpeg öffnet das Mikrofon nach dem Computerton, gemessen fängt es rund 30 ms später an und lag um so viel zu früh im Clip. Deshalb beginnt jeder Eingang vor dem Mischen beim ersten Bild (`first_pts` in `GLEICHLAUF`): Was fehlt, ist Stille, was davor liegt, fällt weg. Das betrifft nur den Start von FFmpeg, nicht die Clips aus der Mitte des Puffers. `tests/test_tonspuren.py` prüft es.
 
+### Störgeräusche unterdrücken
+
+Der Schalter `rauschfilter` (ab Werk aus) setzt FFmpegs Filter `arnndn` in den Weg des Mikrofons (`aufnahme.rauschfilter`): hinter `GLEICHLAUF`, vor der Lautstärke und vor dem Aufteilen. Unter Windows steckt die Lautstärke schon in der Pipe, das Modell sieht dort also den eingestellten Pegel; von 10 bis 200 Prozent nimmt es das Rauschen um mindestens 10 dB zurück (`test_rauschen_geht_stimme_bleibt`). So rechnet er nur einmal, und Mischung und einzelne Spur bekommen dasselbe.
+
+- **Verzögerung.** Der Filter gibt alles 480 Abtastwerte (10 ms) später aus, ohne die Zeiten zu ändern (gemessen mit FFmpeg 7.1.6). Deshalb fällt sein erstes Häppchen weg, und die Zeiten gehen um so viel zurück. Danach lag die Stimme mit und ohne Filter höchstens 0,2 ms auseinander: mit dem echten Befehl an einem eigenen PipeWire, mit und ohne Computerton, auch wenn zuerst alles still war; mit 44,1 kHz nur an künstlichen Eingängen. Den Abstand zum Computerton prüft man an derselben Aufnahme: Zwischen zwei Läufen schwankt er auch ohne Filter um mehr als 10 ms.
+- **Volle Häppchen.** `arnndn` liest immer 480 Abtastwerte, auch wenn am Ende des Tons weniger übrig sind (`frame_analysis` und `activate` in `af_arnndn.c`, FFmpeg 8.0 wie der heutige Stand). Dahinter liegt fremder Speicher. Unter Windows mit FFmpeg 9.0.2 waren dann in fast jedem Lauf die letzten 10 ms unbrauchbar (NaN oder riesige Werte, und über `amix` auch im Computerton), und in 2 bis 30 Prozent stürzte FFmpeg ab (0xC0000005). Mit dem echten Befehl endete FFmpeg bei 2 von 60 normalen Enden mit einem Fehler, und bei 28 von 30, wenn das Mikrofon als einziger Ton mitten im Lauf abbrach: Der AAC-Encoder lehnt NaN ab, der Puffer stand. An Threads liegt es nicht. Deshalb füllt `asetnsamples` das letzte Häppchen mit Stille auf. `aformat` muss davor stehen: Sonst fügt FFmpeg das Umrechnen auf 48 kHz zwischen beiden ein, und die Häppchen passen wieder nicht. So liefen 3000 künstliche Befehle und 520 echte mit künstlichem Bild und Ton ohne einen Fehler.
+- **Nutzen.** Künstliche Sprache (`flite`), Abstand zwischen Sprache und Pausen: bei Lüfter und Rauschen 12 bis 29 dB mehr, bei Tastaturklicken 8 bis 11 dB. Die Stimme wurde höchstens 0,6 dB leiser, auch wenn sie 20 dB leiser sprach. Sehr leises Rauschen (gemessen bei −68 dB) lässt es stehen. Jeder Kanal eines Stereo-Mikrofons rechnet für sich und behält seine Lautstärke. Mit echten Stimmen und Mikrofonen ist nichts gemessen.
+- **Kosten.** 1,5 Prozent eines Kerns bei Stereo (unter Windows grob gemessen 2 bis 3), keine zusätzlich fehlenden Bilder. Hinkt ein Mikrofon 0,24 Sekunden hinterher, stockt das Bild mit Filter, ohne noch nicht; bei 0,2 Sekunden stockt es auch mit Filter nicht.
+- **Fehlt er.** `rauschfilter_da` probiert ihn vor jedem Start mit dem echten Modell (0,1 Sekunden), unter Windows bevor die gemeinsame Uhr von Bild und Ton beginnt. Geht er nicht, läuft die Aufnahme ohne ihn. Die Seite fragt dasselbe, wenn die „Einstellungen“ aufgehen, und sagt es unter dem Schalter.
+- **Modell.** `clipping/rauschfilter.rnnn` (SHA-256 `a9e43f6e59b83e55e92393d19153651b42060fb43f4e90a241b47a6da2f929c9`) ist das ursprüngliche Modell von RNNoise. `tools/rauschmodell.py` schreibt es aus `src/rnn_data.c` um: [xiph/rnnoise](https://gitlab.xiph.org/xiph/rnnoise), Fassung v0.1.1, Commit `6cbfd53eb348a8d394e0757b4025c6ded34eb2b6`, SHA-256 `7b90ed18f065a34597d80b4c00e140a7c5eb6380ef8c9c6bf265384c944ae708`. Die Lizenz (BSD-3-Clause, die Datei `COPYING` derselben Fassung) liegt in `tools/lizenzen/RNNoise.txt`, steht in `copyright` im .deb und hinter den Zahlen im Modell selbst.
+
 ### Startzeit und Grundlast
 
 Clipsel läuft den ganzen Tag neben Spielen. Die Zahlen für Windows stammen aus Wine ohne Grafikkarte, Tongerät und WebView2, taugen also nur für den Vergleich.
@@ -244,7 +296,7 @@ Oben steht, was die meisten einmal einstellen: Länge, Bildschirm, Tasten, Ton, 
 
 ### Hängende Seite unter Linux
 
-Antwortet der Webprozess drei Sekunden nach einem Klick oder Tastendruck nicht, meldet WebKitGTK das (`is-web-process-responsive`). Bleibt es 10 Sekunden dabei (`HAENGT` in `hauptfenster.py`), beendet Clipsel ihn und lädt die Seite neu wie nach einem Absturz. Verloren geht, was der gerade offene Schnitt noch nicht gemerkt hatte. Anlass war ein Hänger in `test_seite` auf GitHub beim Öffnen und Verlassen von Clips; die Ursache in WebKitGTK ist offen.
+Antwortet der Webprozess drei Sekunden nach einem Klick oder Tastendruck nicht, meldet WebKitGTK das (`is-web-process-responsive`). Bleibt es 10 Sekunden dabei (`HAENGT` in `hauptfenster.py`), beendet Clipsel ihn und lädt die Seite neu wie nach einem Absturz. Verloren geht, was im offenen Schnitt in der letzten Sekunde geändert wurde. Anlass war ein Hänger in `test_seite` auf GitHub beim Öffnen und Verlassen von Clips; die Ursache in WebKitGTK ist offen.
 
 ### Mikrofon als eigene Tonspur
 
@@ -254,25 +306,56 @@ Die Vorschau beim Bearbeiten spielt nur die Mischung, denn ein Video-Element hat
 
 ### Bildstreifen beim Bearbeiten
 
-Die kleinen Bilder in der Spur zeichnet die Seite selbst: Ein zweites, unsichtbares Video in der Spur (WebKitGTK zeichnet es nur ab, wenn es im Dokument hängt) springt nach dem ersten großen Bild von Stelle zu Stelle, `drawImage` malt es in kleine `canvas`. Das geht auch bei `file://`; nur zurücklesen darf die Seite die Bilder nicht. Während des Abspielens ruht es. Nach dem letzten Bild und beim Wechsel des Clips oder Bereichs gibt es die Datei frei, weil Windows offene Dateien sperrt. Braucht ein Bild länger als fünf Sekunden oder geht etwas schief, bleibt die Spur einfarbig.
+Die kleinen Bilder in der Spur zeichnet die Seite selbst: Ein zweites, unsichtbares Video in der Spur (WebKitGTK zeichnet es nur ab, wenn es im Dokument hängt) springt nach dem ersten großen Bild von Stelle zu Stelle, `drawImage` malt es in kleine `canvas`. Das geht auch bei `file://`; nur zurücklesen darf die Seite die Bilder nicht. Während des Abspielens ruht es. Nach dem letzten Bild und beim Wechsel des Clips oder Bereichs gibt es die Datei frei, weil Windows offene Dateien sperrt. Nach dem Zoomen oder Rollen öffnet es sie nach 250 ms Ruhe noch einmal und holt nur die Bilder des sichtbaren Teils; bis dahin stehen dort die nächstliegenden, die es schon gibt. Braucht ein Bild länger als fünf Sekunden oder geht etwas schief, bleibt die Spur einfarbig.
+
+### Zoom und Tonwelle beim Bearbeiten
+
+Zum Zoomen wird nur `.blatt` breiter, alles darin rechnet in Prozent und merkt davon nichts. Höchstens 64-fach, oder bis ein Bild gut 10 px breit ist; ein sehr kurzer Clip zoomt deshalb gar nicht. Ohne Zoom rundet das Ziehen auf so glatte Zeiten, wie die Maus ohnehin nur treffen kann (`runde`), mit Zoom auf die Millisekunde. Griffe rasten an der Abspielposition und an Teilungen ein, mit Umschalt nicht. Ab 8-fach, bei kurzen Clips ab dem stärksten Zoom, gehen die Pfeiltasten am Griff Bild für Bild: am Anfang auf die Millisekunde aufgerundet, am Ende ab, damit kein Rest eines Nachbarbilds bleibt.
+
+Die Tonwelle rechnet Python (`welle.py`), denn die Seite darf Dateien nicht selbst lesen. Jede Spitze kommt mit ihrer Zeit von FFmpeg, deshalb liegt die Welle auch dann unter dem Bild, wenn der Ton später beginnt oder aussetzt. Mit Stille gefüllt (`aresample=async`) brauchte eine Stunde Lücke 1,6 GB Arbeitsspeicher. Nach zwei Minuten gibt es auf, dann bleibt die Zeile leer.
+
+Gelb heißt Anfang und Ende, Weiß heißt Abspielposition. Das angewählte Stück ist deshalb grau umrandet.
 
 ### Griffe und Speichern beim Bearbeiten
 
-Anfang und Ende sind eigene Regler (`.griff`) in `.bahn` neben der Zeitleiste, nicht in ihr: `.spur` schneidet mit `overflow` ab, was über sie hinausragt, und ein `role="slider"` hat für Vorleseprogramme keine Unterelemente. Zum Fassen sind sie 16 px breit, der gelbe Rand und 12 px nach außen, deshalb verdecken sich die beiden nie ganz. Maus und Tasten laufen durch `schiebe`, also durch `grenze` und `aendere`.
+Anfang und Ende sind eigene Regler (`.griff`) in `.bahn` neben der Zeitleiste, nicht in ihr: `.spur` schneidet mit `overflow` ab, was über sie hinausragt, und ein `role="slider"` hat für Vorleseprogramme keine Unterelemente. Zum Fassen sind sie 16 px breit, davon 12 px nach außen, deshalb verdecken sich die beiden nie ganz; der gelbe Balken endet genau an der Grenze. Maus und Tasten laufen durch `schiebe`, also durch `grenze` und `aendere`.
 
-„Speichern“ klebt mit `position: sticky` unten im Fenster. Unter 960 px stehen die Spalten untereinander, und `.wahlen` bekommt `display: contents`, sonst klebte es erst, wenn man bei der rechten Spalte angekommen ist. Die gemessene Höhe steht in `--speichern`, damit beim Tabben nichts darunter verschwindet.
+Nach dem Ziehen eines Griffs springt das Video dorthin zurück, wo es vorher stand, wenn es die Stelle noch gibt. Esc bricht jedes Ziehen ab, auch das eines Reglers: Beim Drücken der Maustaste merkt sich die Seite den Stand (`vorDemZug`), und bis zum Loslassen ändert `aendere` danach nichts mehr. Neue Dinge zum Ziehen brauchen dafür nur `setPointerCapture` und `aendere`.
+
+### Aufbau der Seite beim Bearbeiten
+
+Ab 840 px Breite passt alles ohne Rollen ins Fenster: links die Bühne, rechts die Wahlen in Reitern, darunter über die ganze Breite die Werkzeuge und die Zeitleiste (`--bahn`, 120 px). Die Bühne bekommt die Höhe, die der Rest übrig lässt (`--rest`), höchstens 16:9. Die rechte Spalte ist genauso hoch (`contain: size`), deshalb rollt ein langer Reiter innen, und Speichern steht darunter fest. Knöpfe werden gesperrt statt versteckt, der Grund steht im `title`.
+
+Darunter steht alles untereinander, und „Speichern“ klebt mit `position: sticky` unten im Fenster. `.wahlen` bekommt dafür `display: contents`, sonst klebte es erst, wenn man dort angekommen ist. Die gemessene Höhe steht in `--speichern`, damit beim Tabben nichts darunter verschwindet.
+
+Die Tasten T, Entf, I, O, Komma, Punkt, Leertaste und Strg+Z/Y gelten auf der ganzen Seite, nur nicht in Textfeldern. Die Leertaste drückt einen Knopf nur, wenn man mit Tab zu ihm kam; nach einem Mausklick spielt sie ab. `zeitleiste.js`, `stueck.js` und `ebenen.js` hängen sich über `window.Editor` ein (`haken`, `orte`, `werkzeug` für weitere Knöpfe in der Werkzeugzeile, `zeigeReiter`).
 
 ### Mehrere Stücke beim Bearbeiten
 
-Die Seite führt den ganzen Clip als lückenlose Folge von Stücken, jedes mit dem Merkmal „entfernt“. Anfang und Ende begrenzen diese Folge nur, deshalb ändert ein Griff nie etwas an den Stücken. Angewählt ist immer das Stück unter dem Zeiger. Geteilt wird auf die Millisekunde genau, Anfang und Ende gehen in Zehntelsekunden. Gespeichert wird höchstens in 20 Stücken, damit der Befehl für FFmpeg unter Windows nicht zu lang wird.
+Die Seite führt den ganzen Clip als lückenlose Folge von Stücken, jedes mit dem Merkmal „entfernt“. Anfang und Ende begrenzen diese Folge nur, deshalb ändert ein Griff nie etwas an den Stücken. Angewählt ist immer das Stück unter dem Zeiger. Teilen, „Anfang hier“ und „Ende hier“ gelten auf die Millisekunde genau, ebenso die Griffe, wenn die Zeitleiste gezoomt ist. Gespeichert wird höchstens in 20 Stücken, damit der Befehl für FFmpeg unter Windows nicht zu lang wird.
+
+### Tempo, Lautstärke und Zoom je Stück
+
+`stueck.js` schreibt `tempo`, `laut` und `zoom` in den Eintrag in `wahl.teile`, aber nur, was vom Üblichen abweicht. So zählt ein zurückgestellter Regler nicht als Änderung, und gleiche Nachbarn werden in `behalten` wieder eins. Gemeint ist immer das Stück unter dem Zeiger, während eines Zugs das, bei dem er begann. Die Länge des neuen Clips nennt nur `Editor.dauerNeu()`. Die Vorschau stellt Tempo und Lautstärke in `spieleWieDort` bei jedem Bild, also bis zu ein Bild nach der Naht; genau ist erst der fertige Clip.
+
+Der Zoom vergrößert das Video per `transform` in `.bildrahmen`, das Wasserzeichen liegt daneben und bleibt. Beim Ziehen im Bild hört `stueck.js` vor `bearbeiten.js` zu (`capture` an der Bühne) und behält den Zug für sich, solange sein Bereich zu sehen ist und dort gezoomt wird. Ohne Maus gibt es zwei Regler.
 
 ### Rückgängig und gemerkter Schnitt beim Bearbeiten
 
-Alles, was man an einem Clip ändern kann, steht in `frisch` in `bearbeiten.js`, und jede Änderung läuft durch `aendere`. Rückgängig, „Alles zurücksetzen“ und das Merken je Clip arbeiten mit diesem einen Stand. Ein neues Feld gehört deshalb nur dorthin. Gemerkt wird nur in der Seite, im `sessionStorage`, also bis das Programm endet. Ein umbenannter Clip behält seinen Schnitt. Ein gelöschter verliert ihn, ebenso einer mit anderer Länge.
+Alles, was man an einem Clip ändern kann, steht in `frisch` in `bearbeiten.js`, und jede Änderung läuft durch `aendere`. Rückgängig, Wiederholen, „Alles zurücksetzen“ und das Merken je Clip arbeiten mit diesem einen Stand. Ein neues Feld gehört deshalb nur dorthin. Gemerkt wird nur in der Seite, im `sessionStorage`, also bis das Programm endet: beim Schließen des Clips und eine Sekunde nach jeder Änderung, falls der Webprozess abstürzt. Ein umbenannter Clip behält seinen Schnitt. Ein gelöschter verliert ihn, ebenso einer mit anderer Länge.
 
 ### Ausschnitt verschieben und Blende beim Bearbeiten
 
 Bei Quadrat, Hochkant und Klassisch füllt das Video den Rahmen (`object-fit: cover`), und `object-position` zeigt in Prozent dieselbe Stelle, die FFmpeg später ausschneidet. Ein Zug beginnt erst nach vier Bildpunkten, bis dahin bleibt es ein Klick zum Abspielen. Die Blende zeigt die Vorschau nicht, sie ist erst im fertigen Clip zu sehen.
+
+### Text im Bild beim Bearbeiten
+
+- **Ein Canvas für beides.** `male` in `ui/ebenen.js` setzt jeden Text in der Größe des fertigen Bildes auf ein Canvas. Dasselbe liegt verkleinert über dem Video und geht beim Speichern als PNG an Python. So gleicht die Vorschau dem Clip auch bei Umbruch, Schrift und Emoji, und FFmpeg braucht weder `drawtext` noch Schriftdateien. Ein Test vergleicht beide Bilder.
+- **Nie das Video auf dem Canvas.** Bei `file://` wäre es danach gesperrt und ließe sich nicht auslesen.
+- **Getippt wird im Bild.** Über dem Canvas liegt ein Textfeld mit durchsichtiger Schrift, gleich gesetzt und mit `transform` verkleinert. Zu sehen sind davon nur Strich und Markierung. Seine Tasten hält es mit `stopPropagation` bei sich.
+- **Gemerkt werden nur die Angaben** (`wahl.texte`: Worte, Größe in Prozent der kürzeren Bildseite, Farbe, Hintergrund, Mitte als Anteil am Bild, Zeiten in Zehntelsekunden), nie ein PNG. Nach einem anderen Ausschnitt wird neu umgebrochen, und was nicht ins Bild passt, kleiner geschrieben.
+- **Farben.** Bis FFmpeg 7 rechnet `scale` ein PNG immer nach BT.601 um. `filter_dazu` nennt deshalb die Matrix der Quelle.
+- **Passt ein PNG nicht in 1 MB**, malt die Seite es halb so groß, und FFmpeg vergrößert es wieder.
 
 ### Lange und große Dateien umwandeln
 
@@ -424,8 +507,8 @@ Im Ordner `ZIEL` liegt danach `clipsel_<Version>_all.deb`. Es enthält nur Clips
 ## Windows-Paket bauen
 
 1. Installiere Python 3.13. Das Skript lehnt andere Versionen ab, weil es die Standardbibliothek für genau diese Version übersetzt.
-2. Lade die drei Bausteine in einen Ordner und gib ihnen die Namen aus `BAUSTEINE` in [tools/fremde_teile.py](../tools/fremde_teile.py). Dort stehen auch die Adressen und SHA-256-Prüfsummen. Fehlt eine Datei oder passt eine Prüfsumme nicht, bricht der Bau ab.
-3. Installiere NSIS, wenn du auch das Installationsprogramm möchtest. Das Skript sucht dafür den Befehl `makensis`.
+2. Lade die vier Bausteine in einen Ordner und gib ihnen die Namen aus `BAUSTEINE` in [tools/fremde_teile.py](../tools/fremde_teile.py). Dort stehen auch die Adressen und SHA-256-Prüfsummen. Fehlt eine Datei oder passt eine Prüfsumme nicht, bricht der Bau ab.
+3. Installiere NSIS, wenn du auch das Installationsprogramm möchtest. Das Skript sucht dafür den Befehl `makensis`, unter Windows auch in `C:\Program Files (x86)\NSIS`.
 4. Starte den Bau:
 
 ```sh
@@ -434,21 +517,41 @@ python3.13 tools/windows_paket.py BAUSTEINE ZIEL
 
 Das Ergebnis sind der Ordner `Clipsel`, `Clipsel-Windows.zip` und, mit NSIS, `Clipsel-Setup.exe`. Das Skript nennt zu jeder fertigen Datei Größe und Prüfsumme. Die Versionsnummer steht in `clipping/__init__.py`.
 
-Zwei Läufe mit demselben Stand und denselben Werkzeugen (Python, NSIS) ergeben gleiche Dateien. Dafür trägt jede Datei im Paket das Datum der Version aus dem CHANGELOG und eine Uhrzeit, die aus ihrem Inhalt berechnet ist. Ohne CHANGELOG-Eintrag für die Version bricht der Bau ab. NSIS selbst ist nicht festgelegt, `NSIS.txt` im Installationsprogramm nennt die benutzte Fassung.
+Zwei Läufe mit demselben Stand und denselben Werkzeugen (Python, NSIS) ergeben gleiche Dateien. Dafür trägt jede Datei im Paket das Datum der Version aus dem CHANGELOG und eine Uhrzeit, die aus ihrem Inhalt berechnet ist. Ohne CHANGELOG-Eintrag für die Version bricht der Bau ab. NSIS selbst ist nicht festgelegt, `NSIS.txt` im Installationsprogramm nennt die benutzte Fassung. Git darf die Zeilenenden nicht umschreiben, dafür sorgt `.gitattributes`.
+
+Das Installationsprogramm läuft mit 32 Bit (`Target x86-unicode`), denn mehr bringt NSIS für Windows nicht mit. Was es installiert, ist 64 Bit. `HKCU\Software\…\Uninstall` und `…\Run` sowie die benutzten Ordner sind für beide dieselben, es ersetzt also auch eine Fassung, die noch ein 64-Bit-Setup installiert hat. Auf Windows mit 32 Bit, vor Windows 10 und auf ARM vor Windows 11 bricht es mit einer Meldung ab (`pruefeWindows`). `makensis` braucht `-INPUTCHARSET UTF8`, sonst sind unter Windows die Umlaute in den Meldungen verstümmelt.
+
+`test_paket.Ablauf` installiert und entfernt wirklich, aber mit einem Skript ohne Wirkung auf den PC: `wirkungslos` nimmt die Registrierung heraus, legt Startmenü und Desktop in einen eigenen Ordner und ändert den Namen des Fensters, an dem das Setup ein laufendes Clipsel erkennt. Bleibt in `clipsel.nsi` danach etwas übrig, das nach außen wirkt, scheitert der Test, statt es auszuführen. Ein neuer Zugriff auf Registrierung oder Ordner des Nutzers gehört deshalb auch dorthin.
+
+Das unveränderte `Clipsel-Setup.exe` probiert `tools/windows_setup_pruefung.py` aus, im Lauf „Windows-Setup“ auf GitHub. **Niemals auf einem PC, der jemandem gehört:** Es installiert und entfernt wirklich. Es bricht ab, wenn `GITHUB_ACTIONS=true` oder `RUNNER_ENVIRONMENT=github-hosted` fehlt oder es schon irgendeine Spur von Clipsel gibt (`hindernisse`). Jede Funktion darin, die etwas ändert, fragt das mit `_nur_frei` noch einmal ab, eine neue braucht das auch. Ob es sich weigert, prüft `tests/test_windows_setup.py`.
+
+- **Neu:** ohne Fenster installieren, Dateien, Eintrag unter „Apps“ und Verknüpfungen vergleichen, aus dem Startmenü starten und in den Einstellungen auf „Clipsel deinstallieren“ klicken, einmal abgebrochen und einmal bis zum Ende. Die Seite bedient es über die Entwicklerwerkzeuge von WebView2, die nur für diesen Lauf eingeschaltet sind, über die Richtlinie unter `HKLM`: GitHub startet alles mit Administratorrechten, und dort übergeht WebView2 seine Umgebungsvariablen. Ist die Seite nicht zu erreichen, steht der Grund im Bericht, und das installierte Python öffnet das Deinstallationsprogramm („ERSATZ“).
+- **Über eine ältere Fassung:** in einem Ordner mit Umlauten und Leerzeichen, mit Fenster und während sie läuft, danach noch einmal ohne Fenster. Dazu Reste, fremde Dateien, ein gelöschtes Symbol, ein abgeschalteter Autostart, eine Datei, die jemand festhält, und ein Clipsel, das sich nicht beenden lässt.
+- **Die ältere Fassung** ist 0.14.0 aus dem Commit, den `tests.yml` nennt: der erste Stand, dessen Setup sich mit dem NSIS für Windows bauen lässt. Gibt es ihn in einer Kopie des Repositorys nicht, baut das Skript den jetzigen Quelltext als 0.0.1, und der Bericht nennt sie „nachgestellt“.
+- **Nicht dabei:** Windows 10 und 11 (GitHub stellt einen Windows Server), ein Konto ohne Administratorrechte, SmartScreen, ein Kontoname mit Umlauten und ein Update mitten in einer langen Aufnahme.
 
 ### Fremde Teile und ihre Lizenzen
 
 `tools/fremde_teile.py` nennt Fassung, Herkunft, Prüfsumme und Lizenz jedes fremden Teils und schreibt daraus den Ordner `lizenzen` im Paket:
 
 - `LIZENZEN.txt`: Übersicht über alle Teile
-- `FFmpeg-Quellen.txt`: Commit, Schalter und Compiler dieses FFmpeg-Baus und zu jeder enthaltenen Bibliothek Fassung, Quelle und Lizenz, dazu eine Liste dessen, was offen ist. Es sind Verweise auf fremde Server, wie sie Abschnitt 6d der GPL 3 zulässt. Wer das Paket anbietet, bleibt nach demselben Abschnitt dafür verantwortlich, dass die Quellen erreichbar sind.
+- `FFmpeg-Quellen.txt`: Commit, Schalter und Compiler dieses FFmpeg-Baus und zu jeder enthaltenen Bibliothek Fassung, Quelle und Lizenz, dazu eine Liste dessen, was offen ist. Daneben liegt `FFmpeg-Bauskripte.zip`. Zu den Quellen sind es Verweise auf fremde Server, wie sie Abschnitt 6d der GPL 3 zulässt. Wer das Paket anbietet, bleibt nach demselben Abschnitt dafür verantwortlich, dass die Quellen erreichbar sind.
+- `RNNoise.txt`: die Lizenz des Modells gegen Störgeräusche. Es ist kein Baustein, sondern liegt im Quelltext.
 - `ffmpeg/`, `texte/` und weitere Dateien: die Lizenztexte. Was kein Baustein selbst mitbringt, liegt in `tools/lizenzen/`.
 
-Fassungen und Schalter liest der Bau aus dem README und der `ffmpeg.exe` im Originalpaket. Kommt mit einer neuen Fassung eine Bibliothek dazu oder fällt eine weg, bricht er ab. Dann die Tabellen und `tools/lizenzen/` anpassen und die Lizenz in der genannten Fassung nachlesen, denn sie kann sich ändern: vid.stab wechselte nach 1.1.2 von der GPL zur LGPL. Bibliotheken ohne Fassung (`OHNE_FASSUNG`) erkennt der Bau nicht selbst.
+FFmpeg kommt von [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (BtbN), Bau `win64-gpl` vom Zweig 9.1. Was darin steckt, liest der Bau aus den Bauskripten (`btbn.zip`): Jedes nennt Quelle und Commit. Schalter und Compiler kommen aus der `ffmpeg.exe`. Kommt ein Skript dazu, fällt eines weg oder passt die `ffmpeg.exe` nicht zu den genannten Ständen, bricht er ab. `MITGELIEFERT` (Teile, die in den Quellen anderer stecken) prüft er nicht.
 
-`tests/test_paket.py` prüft, dass jedes Teil Lizenz und Herkunft hat. Mit `CLIPSEL_BAUSTEINE=<Ordner>` und Python 3.13 baut er das Paket außerdem zweimal und vergleicht.
+Auf eine neue Fassung wechseln:
 
-Zwei Dateien im Paket gibt es nur ohne Quelltext: die Laufzeit von Visual C++ (`vcruntime140*.dll`, nicht frei, gehört zu Python) und den WebView2 Loader (BSD-Lizenz). FFmpeg braucht beide nicht. Das betrifft nur das Windows-Paket, das noch nicht veröffentlicht ist. Vor dem ersten Windows-Download wird geklärt, was die GPL dafür verlangt, siehe [VEROEFFENTLICHEN.md](VEROEFFENTLICHEN.md#windows-kommt-später).
+1. Nur den **letzten Bau eines Monats** nehmen, nie die Adresse mit `latest`. BtbN behält die letzten 14 Tage und die letzten Bauten von 24 Monaten, `latest` wird täglich überschrieben. `ffmpeg.zip` und `btbn.zip` sofort selbst sichern.
+2. Adresse, Prüfsumme (sie steht im Release in `checksums.sha256`) und die Commits in `tools/fremde_teile.py` eintragen. Das Tag des Release zeigt auf den Commit der Bauskripte.
+3. Tabellen und `tools/lizenzen/` anpassen. Lizenzen in der genannten Fassung nachlesen, denn sie können sich ändern: vid.stab wechselte nach 1.1.2 von der GPL zur LGPL.
+4. Quellen sichern: `python3.13 tools/ffmpeg_quellen.py BAUSTEINE ZIEL` lädt FFmpeg, alle Bibliotheken und die Bauskripte im benutzten Stand und schreibt `INHALT.txt` mit Herkunft und Prüfsummen. Es braucht Git und Netz.
+5. Aufnahme auf echter Hardware prüfen: `tools/windows_selbsttest.py`. Dazu nachsehen, welchen Treiber NVENC mindestens verlangt (`nvenc_print_driver_requirement` in `nvenc.c`, abhängig von nv-codec-headers): hier 570.0, beim Bau 9.0.2 von gyan.dev 610.00.
+
+`tests/test_paket.py` prüft, dass jedes Teil Lizenz und Herkunft hat. Mit `CLIPSEL_BAUSTEINE=<Ordner>` und Python 3.13 baut er Archiv und Installationsprogramm außerdem zweimal und vergleicht.
+
+Zwei Dateien im Paket gibt es nur ohne Quelltext: die Laufzeit von Visual C++ (`vcruntime140*.dll`, nicht frei, gehört zu Python) und den WebView2 Loader (BSD-Lizenz). FFmpeg braucht beide nicht. Das betrifft nur das Windows-Paket. Damit es auch andere weitergeben dürfen, gilt eine zusätzliche Erlaubnis zur GPL, sie steht in der [README](../README.md#mitmachen-und-lizenz). Was die GPL verlangt und was noch zu entscheiden ist, steht in [VEROEFFENTLICHEN.md](VEROEFFENTLICHEN.md#was-die-lizenzen-verlangen).
 
 ## Bekannte Grenzen
 

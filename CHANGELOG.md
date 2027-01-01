@@ -2,6 +2,69 @@
 
 Hier steht, was sich von Version zu Version ändert. Die neueste Version steht oben.
 
+## 0.15.0 (2027-01-01)
+
+### Neu
+
+- **Windows:** Alles aus 0.14.0 gibt es jetzt auch dort, dazu „Störgeräusche unterdrücken“ beim Mikrofon.
+- Windows: „Nach Updates suchen“ unten in den Einstellungen. Nur dieser Klick fragt GitHub nach der neuesten Version. Gibt es sie noch nicht für Windows, sagt Clipsel das.
+- Windows: „Clipsel deinstallieren“ unten in den Einstellungen, wenn du Clipsel mit dem Setup installiert hast. Clips, Einstellungen und Sterne bleiben.
+
+### Behoben
+
+- Windows: Nach einer Windows-Abfrage („Möchten Sie zulassen …“), dem Sperrbildschirm oder wenn der Bildschirm wieder angeht, läuft der Puffer schneller weiter. Im Protokoll steht jetzt, warum er kurz unterbrochen war.
+- „Störgeräusche unterdrücken“ kann FFmpeg nicht mehr abstürzen lassen und verdirbt am Ende einer Aufnahme keinen Ton mehr.
+- Farben stimmen jetzt auch, wenn der Prozessor die Aufnahme kodiert, und mit NVIDIA auch unter Linux und wenn Windows nur den langsamen Ersatzweg erlaubt. Vorher zeigten Vorschau und Browser sie leicht verschoben. Ältere Aufnahmen bleiben, wie sie sind.
+- Clipsel verliert seine Einstellungen nicht mehr, wenn ein anderes Programm die Datei beim Start kurz festhält.
+- Fehlt das Laufwerk mit den Clips, bleiben nicht gespeicherte Schnitte erhalten, auch wenn du einen Stern oder den Papierkorb anklickst.
+- Text im Bild fehlt nicht mehr, wenn du einen Clip sofort nach dem Öffnen speicherst.
+- Stürzt die Seite im Fenster ab, ist der offene Schnitt danach noch da, bis auf die letzte Sekunde.
+- Ein Doppelklick öffnet keinen falschen Clip mehr und hält das Video nicht gleich wieder an.
+- Windows: In den Kontrastdesigns sind Schalter, Auswahl und Zeitleiste zu erkennen.
+- Die Lautstärke wird auch gespeichert, wenn du den Regler gleich zweimal anfasst.
+- „Bearbeiten“ im kleinen Fenster bleibt nicht mehr hängen, wenn der Clip schon gelöscht ist.
+- Nach dem Bearbeiten steht die Übersicht wieder dort, wo du warst.
+- Einzelne kaputte Dateien im Clip-Ordner verdecken die anderen Clips nicht mehr.
+- Windows: Umwandeln aus einem schreibgeschützten Ordner legt das Ergebnis in den Clip-Ordner.
+- Kann Clipsel im Clip-Ordner nicht speichern, nennt die Meldung den Grund genauer.
+- Schneiden und Umwandeln: Filme mit 23,976 Bildern je Sekunde ruckeln nach mehreren Schnitten, mit anderem Tempo oder als AVI nicht mehr alle paar Minuten. Bei AVI-Dateien fehlt danach das erste Bild nicht mehr. Kurze Clips mit Höchstgröße behalten öfter ihre volle Bildrate.
+- Bearbeiten: Im schmalen Fenster schaut die Zeitleiste nicht mehr neben den Knöpfen zum Speichern hervor.
+- Linux: Die Aufnahme startet auch mit FFmpeg 9.1. Daran scheiterte sie bisher.
+- Hängt der Treiber der Grafikkarte beim Prüfen, bleibt Clipsel nicht mehr stehen und lässt sich weiter beenden.
+- Windows: Kommt beim Ziehen eines Clips ein Dialog dazwischen, landet der Clip nicht mehr dort, wo die Maus gerade steht.
+- Windows: Stand das Bild minutenlang still (etwa bei „Aktives Fenster“), passt der Ton danach wieder zum Bild. Wird Clipsel hart beendet, bleibt auch von einer laufenden Probe kein FFmpeg zurück.
+- Windows: Ist beim Aktualisieren eine Datei von Clipsel noch in Benutzung, sagt es das Installationsprogramm und lässt die alte Fassung ganz. Ohne Fenster (/S) meldet es dann einen Fehler statt Erfolg.
+- Windows: Fehlt das eingeschaltete Mikrofon, sagt Clipsel es jetzt auch hier.
+- Windows: Ein aus Clipsel geöffneter Dateimanager hält den Programmordner beim Deinstallieren nicht mehr fest.
+- Windows: Das Installationsprogramm sagt Bescheid, wenn Windows zu alt ist. Die Lizenz des Modells gegen Störgeräusche liegt bei.
+- Windows: Beim Wählen einer Taste heißt die Super-Taste jetzt überall „Windows-Taste“.
+- Windows: LIES-MICH erklärt die Warnung von Windows, den Selbsttest und das Entfernen genauer, auch auf Englisch. Beim Entfernen steht jetzt dabei, was liegen bleibt.
+- Englisch: Dieselbe Sache heißt jetzt überall gleich.
+- Windows: FFmpeg 9.1 aus einem Bau mit offenen Bauskripten liegt bei. NVIDIA-Karten nehmen damit schon ab Treiber 570 auf.
+- Windows: Ein Zusatz zur GPL erlaubt allen, das Paket auch mit den zwei Teilen von Microsoft weiterzugeben, die es nur ohne Quelltext gibt.
+
+## 0.14.0 (2027-01-01)
+
+### Neu
+
+- **Neuer Aufbau beim Bearbeiten:** großes Bild, Einstellungen in Reitern, Werkzeuge und Zeitleiste über die ganze Breite.
+- **Text im Video:** Du schreibst direkt ins Bild, verschiebst den Text mit der Maus und wählst Größe, Farbe, Hintergrund und wann er zu sehen ist. „Bild speichern“ nimmt ihn mit.
+- **Jedes Stück für sich:** Nach dem Teilen hat jedes Stück sein eigenes Tempo, seine eigene Lautstärke und einen Zoom ins Bild, etwa Zeitlupe genau im Treffer. Ohne Teilung gilt es für den ganzen Clip.
+- **Große Zeitleiste:** mit Maßstab, Bildern, Tonwelle und Zoom (Strg+Mausrad, + und −). Anfang und Ende lassen sich auf die Millisekunde setzen und rasten an der Abspielposition und an Teilungen ein, mit Umschalt nicht.
+- **Mehr Tasten:** Wiederholen (Strg+Y), Bild für Bild (Komma und Punkt), Anfang und Ende setzen (I und O).
+- **Störgeräusche unterdrücken:** Neuer Schalter in den Einstellungen unter dem Mikrofon. Lüfter, Rauschen und Tastatur werden leiser, deine Stimme bleibt. Ab Werk ist er aus.
+- **Clipsel deinstallieren:** Der Knopf steht in den Einstellungen unten bei „Programm“, wenn du das `.deb` installiert hast. Deine Clips bleiben, Einstellungen und Sterne auch, außer du setzt den Haken. Autostart und Zwischendaten räumt Clipsel dabei weg.
+
+### Behoben
+
+- Die Leertaste macht nach einem Klick auf einen Knopf keinen Schnitt mehr rückgängig.
+- Ein Klick auf ein entferntes Stück hält das Abspielen an, damit du es zurückholen kannst.
+- „Anfang hier“ und „Ende hier“ treffen genau die gezeigte Stelle. Esc bricht ein Ziehen ab, statt die Seite zu verlassen.
+- In schmalen Fenstern passen Reiter und Werkzeuge beim Bearbeiten auch mit einer breiten Schrift hinein.
+- „Abbrechen“ wirkt auch beim Speichern vieler Stücke sofort.
+- Ein Video mit unsinnig hoher Bildrate macht den neuen Clip nicht mehr riesig und langsam.
+- Linux: Text und Bild verschwinden beim Bearbeiten nicht mehr aus der Vorschau, ein Sprung ans Ende bleibt dort, und Strg+Z wirkt auch beim Tippen.
+
 ## 0.13.1 (2027-01-01)
 
 Die erste öffentliche Beta, nur für Linux mit X11. Am Programm ist gegenüber 0.13.0 nichts geändert.

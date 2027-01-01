@@ -161,7 +161,7 @@ class Seite(unittest.TestCase):
         saetze = "['.um-video', '.um-ton'].map((g) => document.querySelector(g + ' .um-satz').textContent)"
         self.assertEqual(self.b.js(saetze), ["MP4 läuft fast überall.", ""])
         self.b.js(f"{knopf('mp3')}.click()")
-        self.assertEqual(self.b.js(saetze), ["", "MP3 spielt jedes Gerät."])
+        self.assertEqual(self.b.js(saetze), ["", "MP3 spielt fast jedes Gerät."])
         self.assertNotIn("Noch keine Datei", self.b.js("document.getElementById('seite-umwandeln').textContent"))
 
     def test_liste_bleibt_stehen(self) -> None:

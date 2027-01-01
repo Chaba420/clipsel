@@ -45,7 +45,6 @@ TEXTE: dict[str, str] = {
     "„Mit Windows starten“ ließ sich nicht ändern.": "“Start with Windows” couldn’t be changed.",
     "„Beim Anmelden starten“ ließ sich nicht ändern.": "“Start at login” couldn’t be changed.",
     "„Im Anwendungsmenü anzeigen“ ließ sich nicht ändern.": "“Show in application menu” couldn’t be changed.",
-    "Programm wird beendet …": "Quitting Clipsel…",
     "Die Einstellungen konnten nicht gespeichert werden. Sie gelten nur bis zum Beenden.":
         "The settings couldn’t be saved. They only last until you quit.",
     "Die Einstellungen waren nicht lesbar. Es gelten die Vorgaben.": "The settings couldn’t be read. The defaults are used instead.",
@@ -117,6 +116,7 @@ TEXTE: dict[str, str] = {
     # Wann ein Clip entstand
     "Heute, {uhr}": "Today, {uhr}",
     "Gestern, {uhr}": "Yesterday, {uhr}",
+    "Datum unbekannt": "Date unknown",
     "{tag}. {monat}, {uhr}": "{monat} {tag}, {uhr}",
     "{tag}. {monat} {jahr}, {uhr}": "{monat} {tag}, {jahr}, {uhr}",
     "Januar": "January", "Februar": "February", "März": "March", "April": "April", "Mai": "May", "Juni": "June", "Juli": "July",
@@ -286,7 +286,7 @@ TEXTE: dict[str, str] = {
     "Puffer-Anzeige einblenden": "Show buffer display",
     "Puffer fortsetzen": "Resume buffer",
     "Puffer pausieren": "Pause buffer",
-    "Clip-Ordner öffnen": "Open clips folder",
+    "Clip-Ordner öffnen": "Open clip folder",
     "Clipsel beenden": "Quit Clipsel",
     "Clipsel: Gerade kommt kein neues Bild an": "Clipsel: No new picture is coming in right now",
     "Clipsel: Aufnahme läuft": "Clipsel: Recording",
@@ -313,11 +313,11 @@ TEXTE: dict[str, str] = {
     "FFmpeg fehlt. Bitte den ganzen Programmordner neu entpacken, nicht nur einzelne Dateien.":
         "FFmpeg is missing. Please extract the whole program folder again, not just single files.",
     "Auf diesem Computer fehlt die „WebView2 Runtime“ von Microsoft. Sie gehört sonst zu Windows 10 und 11. "
-    "Bitte sie von der Microsoft-Seite installieren und das Programm neu starten.":
+    "Bitte installiere sie von der Microsoft-Seite und starte Clipsel neu.":
         "Microsoft’s “WebView2 Runtime” is missing on this computer. It normally comes with Windows 10 and 11. "
         "Please install it from Microsoft’s website and start Clipsel again.",
-    "Das Programm konnte nicht starten. Einzelheiten stehen in {datei}": "Clipsel couldn’t start. You’ll find details in {datei}",
-    "Bitte das Programm beenden und neu starten.": "Please quit Clipsel and start it again.",
+    "Clipsel konnte nicht starten. Einzelheiten stehen in {datei}": "Clipsel couldn’t start. You’ll find details in {datei}",
+    "Bitte beende Clipsel und starte es neu.": "Please quit Clipsel and start it again.",
     "Die Anzeige lässt sich nicht anlegen ({code}).": "The window’s content can’t be created ({code}).",
     "Die Anzeige lässt sich nicht einrichten ({fehler}).": "The window’s content can’t be set up ({fehler}).",
     "Die Anzeige stürzt immer wieder ab.": "The window’s content keeps crashing.",
@@ -391,10 +391,30 @@ TEXTE: dict[str, str] = {
     "{n} Dateien werden umgewandelt.":
         "{n} files are being converted.",
     "{n} Clips werden zusammengefügt.":
-        "{n} clips are being merged.",
+        "{n} clips are being joined.",
     "Die kleine Fassung von „{name}“ entsteht noch.":
-        "The small copy of “{name}” is still being made.",
+        "The small version of “{name}” is still being made.",
     "Die Download-Seite ließ sich nicht öffnen.": "The download page couldn’t be opened.",
+    # „Clipsel deinstallieren“
+    "Deine laufende Aufnahme endet dabei und wird gespeichert.": "Your current recording will stop and be saved.",
+    "Ein Clip ist noch nicht gespeichert. Klappt es nicht mehr, bleibt er in {ordner} liegen, und Clipsel speichert ihn, wenn du es wieder installierst.":
+        "One clip hasn’t been saved yet. If saving fails, it stays in {ordner}, and Clipsel will save it when you install it again.",
+    "{n} Clips sind noch nicht gespeichert. Klappt es nicht mehr, bleiben sie in {ordner} liegen, und Clipsel speichert sie, wenn du es wieder installierst.":
+        "{n} clips haven’t been saved yet. If saving fails, they stay in {ordner}, and Clipsel will save them when you install it again.",
+    "Clipsel kann hier nicht nach deinem Passwort fragen, weil das Programm „pkexec“ fehlt. Es ist nichts geändert.":
+        "Clipsel can’t ask for your password here because the program “pkexec” is missing. Nothing has changed.",
+    "Dein System hat das Entfernen nicht erlaubt, zum Beispiel weil das Passwort nicht stimmte. Es ist nichts geändert.":
+        "Your system didn’t allow the removal, for example because the password was wrong. Nothing has changed.",
+    "Das Entfernen ging nicht. Vielleicht wird gerade etwas anderes installiert oder aktualisiert. Warte, bis das fertig ist, und versuche es noch einmal.":
+        "The removal didn’t work. Maybe something else is being installed or updated right now. Wait until that is done and try again.",
+    "Abgebrochen. Clipsel bleibt installiert.": "Canceled. Clipsel stays installed.",
+    "Clipsel ist deinstalliert, aber nicht alles ließ sich noch speichern. Der Rest liegt in {ordner}. Clipsel speichert ihn, wenn du es wieder installierst.":
+        "Clipsel is uninstalled, but not everything could still be saved. The rest is in {ordner}. Clipsel will save it when you install it again.",
+    "Die Einstellungen in {ordner} ließen sich nicht löschen.": "The settings in {ordner} couldn’t be deleted.",
+    "Das Deinstallationsprogramm öffnet sich.": "The uninstaller is opening.",
+    "Das Deinstallationsprogramm ließ sich nicht öffnen. Es ist nichts geändert. Du kannst Clipsel auch in den Windows-Einstellungen unter „Apps“ entfernen.":
+        "The uninstaller couldn’t be opened. Nothing has changed. You can also remove Clipsel in the Windows settings under “Apps”.",
+    "Schließen": "Close",
     # Angaben für „Info zu Clipsel“
     "System: {system}": "System: {system}",
     "FFmpeg: {fassung}": "FFmpeg: {fassung}",

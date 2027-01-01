@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 from ctypes import wintypes as w
 from pathlib import Path
 from typing import Optional, Union
@@ -116,7 +117,8 @@ def oeffne_ordner(pfad: Union[str, Path]) -> bool:
     if not ordner.is_dir():
         return False
     com_start()
-    ergebnis = _ShellExecuteW(None, "explore", str(ordner.resolve()), None, None, 1)
+    # Ohne Angabe erbte ein dafür gestarteter Dateimanager den Arbeitsordner von Clipsel, und der Programmordner ließe sich nicht entfernen
+    ergebnis = _ShellExecuteW(None, "explore", str(ordner.resolve()), None, os.environ.get("SystemRoot", "C:\\"), 1)
     return (ergebnis or 0) > 32
 
 

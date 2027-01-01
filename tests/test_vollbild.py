@@ -1,6 +1,7 @@
 """„Nur im Vollbild“: Was vom Desktop darf nie in einen Clip kommen, und ein kurzes Alt+Tab kostet keinen Puffer.
 
-`Welt` stellt Uhr, Bildschirm und FFmpeg nach, die Schleife des Motors ist die echte. Die letzte Klasse nimmt wirklich auf, aber nur einen
+`Welt` stellt Uhr, Bildschirm und FFmpeg nach, die Schleife des Motors ist die echte. Deshalb steht hier auch, was geschieht, wenn Windows den
+Bildschirm wegnimmt (`Weggenommen`). Die letzte Klasse nimmt wirklich auf, aber nur einen
 eigenen, künstlichen Bildschirm.
 """
 import os
@@ -71,7 +72,7 @@ class Welt:
         self.m._auftraege = self  # type: ignore[assignment]
         self.m._schirm = mock.Mock()
         self.strom = self.m._strom = mock.Mock()
-        for name, wert in (("tonart", ()), ("bild_ruht", False), ("gesperrt", False), ("nimm_besseren", False), ("ton_weg", False), ("neuer_ausfall", ""),
+        for name, wert in (("tonart", ()), ("bild_ruht", False), ("gesperrt", False), ("umgeschaltet", False), ("nimm_besseren", False), ("ton_weg", False), ("neuer_ausfall", ""),
                            ("gescheitert", ""), ("nach_computeruhr", False)):
             getattr(self.strom, name).return_value = wert
         self.strom.hoerbar.side_effect = lambda e: e
@@ -142,6 +143,15 @@ class Welt:
         einmal = [sekunden]
         self.traege = lambda: einmal.pop() if einmal else 0.0
 
+    def nimmt_weg(self, gesperrt: bool = False) -> None:
+        """Windows schaltet den Bildschirm um, und FFmpeg endet."""
+        self.strom.gesperrt.return_value, self.strom.umgeschaltet.return_value = gesperrt, True
+        (self.ffmpeg.ordner / "ffmpeg.log").write_text(
+            "[Parsed_ddagrab_0 @ 0] AcquireNextFrame failed: 887a0026\n"
+            "[fc#0 @ 0] Error requesting a frame from the filtergraph: Generic error in an external library\n"
+            "[fc#0 @ 0] Terminating thread with return code -542398533 (Generic error in an external library)\n", "utf-8")
+        self.ffmpeg.code = 3752568763
+
     # Was der Nutzer tut
 
     def geht(self) -> Iterator[float]:
@@ -173,6 +183,88 @@ class Basis(unittest.TestCase):
         self.assertEqual([w for w in worte if w[0] == "d"], [])
         zeiten = [int(w[1:]) for w in worte]
         self.assertEqual(zeiten, sorted(set(zeiten)))  # jedes Bild einmal und der Reihe nach
+
+
+class Weggenommen(Basis):
+    """UAC-Abfrage, Sperre oder ein Bildschirm, der wieder angeht, bei durchgehendem Puffer."""
+
+    def luecken(self, worte: list[str]) -> list[float]:
+        zeiten = [int(w[1:]) for w in worte]
+        self.assertEqual(zeiten, sorted(set(zeiten)))
+        return [round((b - a) * TICK, 2) for a, b in zip(zeiten, zeiten[1:]) if b - a > 1]
+
+    def protokoll(self, ablauf: Callable[[Welt], Iterator[float]]) -> tuple[Welt, list[tuple[str, str]]]:
+        with self.assertLogs(motormodul._log, "INFO") as log:
+            w = self.spiele(ablauf, mitschneiden="immer")
+        return w, [(z.levelname, z.getMessage()) for z in log.records]
+
+    def test_zweimal_kurz_nacheinander(self) -> None:
+        """So war es jedes Mal, wenn der Bildschirm wieder anging. Alles davor und dazwischen kommt mit in den Clip."""
+        for phase in (0.0, 0.3, 0.6, 0.9):  # egal, wann die Runde des Motors zuletzt war
+            with self.subTest(phase):
+                def ablauf(w: Welt) -> Iterator[float]:
+                    yield 40 + phase
+                    w.nimmt_weg()
+                    yield 2.5
+                    self.assertEqual(w.starts, 2)
+                    w.nimmt_weg()
+                    yield 8
+                    self.assertEqual(w.starts, 3)
+                    w.m.clip()
+                    yield 1
+                w, zeilen = self.protokoll(ablauf)
+                [(art, worte, naehte)] = w.gespeichert
+                self.assertEqual((art, naehte), ("clip", 2))
+                self.assertGreater(len(worte) * TICK, 28)
+                luecken = self.luecken(worte)
+                self.assertEqual(len(luecken), 2)
+                self.assertLessEqual(max(luecken), 0.85 + STAU * TICK)  # was im Encoder steckte, geht mit verloren
+                self.assertEqual([stufe for stufe, _ in zeilen], ["WARNING"] * 2)
+                for _, text in zeilen:
+                    self.assertIn("umgeschaltet", text)
+                    self.assertIn("887a0026", text)
+                    self.assertNotIn("Generic error", text)
+
+    def test_uac_abfrage(self) -> None:
+        for phase in (0.0, 0.3, 0.6, 0.9):
+            with self.subTest(phase):
+                def ablauf(w: Welt) -> Iterator[float]:
+                    yield 40
+                    w.nimmt_weg(gesperrt=True)
+                    yield 6 + phase
+                    self.assertEqual(w.starts, 1)
+                    self.assertIn("gesperrten", w.von("zustand")[-1]["text"])
+                    w.strom.gesperrt.return_value = False
+                    yield 0.3
+                    self.assertEqual(w.starts, 2)
+                    yield 8
+                    w.m.clip()
+                    yield 1
+                w, zeilen = self.protokoll(ablauf)
+                [(_, worte, naehte)] = w.gespeichert
+                self.assertEqual(naehte, 1)
+                [luecke] = self.luecken(worte)
+                self.assertLess(luecke, 6 + phase + 0.35 + STAU * TICK)
+                self.assertGreater(len(worte) * TICK, 22)
+                self.assertEqual([stufe for stufe, _ in zeilen], ["INFO", "INFO"])
+                self.assertIn("wieder frei", zeilen[1][1])
+                w.strom.gescheitert.assert_not_called()
+
+    def test_gesperrt_kurz_nach_dem_ende(self) -> None:
+        """FFmpeg merkt die Umschaltung vor Clipsel: Dann beginnt trotzdem kein neues, solange der Bildschirm gesperrt ist."""
+        def ablauf(w: Welt) -> Iterator[float]:
+            yield 40
+            w.nimmt_weg()
+            yield 0.3
+            w.strom.gesperrt.return_value = True
+            yield 12
+            self.assertEqual(w.starts, 1)
+            w.strom.gesperrt.return_value = False
+            yield 0.3
+            self.assertEqual(w.starts, 2)
+            yield 1
+        _, zeilen = self.protokoll(ablauf)
+        self.assertEqual([stufe for stufe, _ in zeilen], ["WARNING", "INFO", "INFO"])
 
 
 class Wechsel(Basis):

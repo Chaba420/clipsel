@@ -347,4 +347,4 @@ class Hauptfenster(Seitenpost, Fenster):
     def _melde_fehler(self) -> None:
         text, self._fehler = self._fehler, None
         if text:
-            dialoge.meldung(t(text) + "\n\n" + t("Bitte das Programm beenden und neu starten."))
+            dialoge.meldung(t(text) + "\n\n" + t("Bitte beende Clipsel und starte es neu."))

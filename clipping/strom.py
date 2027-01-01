@@ -10,12 +10,13 @@ from typing import Any, Mapping, Optional, Sequence
 
 from . import aufnahme, ton
 from .flaeche import Flaeche
+from .gemeinsam import MIKROFON_FEHLT
 from .prozess import Meldungen, beende_hart, mit_uns
 from .sprache import Satz, t
 
 NACHSEHEN, NACHSEHEN_HOECHSTENS = 5.0, 300.0  # Sekunden bis zum ersten Blick, ob ein fehlender Ton wieder da ist, danach je doppelt so lang
 _FEHLT = {("ton",): Satz("Der Ton des Computers ist gerade nicht erreichbar. Clipsel nimmt so lange ohne ihn auf und versucht es von selbst wieder."),
-          ("mikrofon",): Satz("Das Mikrofon ist gerade nicht erreichbar. Clipsel nimmt so lange ohne es auf und versucht es von selbst wieder."),
+          ("mikrofon",): MIKROFON_FEHLT,
           ("mikrofon", "ton"): Satz("Gerade ist kein Ton erreichbar. Clipsel nimmt so lange ohne Ton auf und versucht es von selbst wieder.")}
 
 
@@ -25,6 +26,7 @@ class Strom:
         self._bild = bild
         self._meldungen: Optional[Meldungen] = None
         self._isync: Optional[bool] = None
+        self._warteschlange = True
         self._quellen: dict[str, str] = {}  # Einstellung -> Tonquelle im laufenden FFmpeg
         self._fehlt: dict[str, str] = {}  # dasselbe für Ton, mit dem FFmpeg gar nicht startet
         self._gewollt: tuple[Any, ...] = ()  # die Toneinstellungen, für die `_fehlt` gilt
@@ -40,7 +42,7 @@ class Strom:
         if self.nvenc is None:
             self.nvenc = aufnahme.nvenc_da()
         if self._isync is None:
-            self._isync = aufnahme.isync_da()
+            self._isync, self._warteschlange = aufnahme.isync_da(), aufnahme.warteschlange_da()
         if self.tonart(e) != self._gewollt:  # andere Toneinstellungen: noch einmal ganz von vorn
             self._gewollt, self._fehlt, self._abstand = self.tonart(e), {}, NACHSEHEN
         gewuenscht, self._geraet = e["mikrofon"], e["mikrofon_geraet"]
@@ -53,7 +55,7 @@ class Strom:
             else:
                 e = {**e, "mikrofon_geraet": quelle}
         self._quellen = dict(zip([n for n in ("ton", "mikrofon") if e[n]], [quelle for quelle, _ in aufnahme.toneingaenge(e)]))
-        befehl = aufnahme.puffer_befehl(e, flaeche, ordner, self.nvenc, self._bild, self._isync)
+        befehl = aufnahme.puffer_befehl(e, flaeche, ordner, self.nvenc, self._bild, self._isync, self._warteschlange)
         self._meldungen = Meldungen(ordner / "ffmpeg.log")
         try:
             prozess = subprocess.Popen(mit_uns(befehl), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._meldungen.strom)
@@ -114,6 +116,10 @@ class Strom:
 
     def gesperrt(self) -> bool:
         """Unter X11 gibt auch ein gesperrter Bildschirm ein Bild, das sich aufnehmen lässt."""
+        return False
+
+    def umgeschaltet(self, meldung: str) -> bool:
+        """Nur Windows nimmt einem Programm den Bildschirm weg."""
         return False
 
     def sorte(self) -> str:

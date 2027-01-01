@@ -1,4 +1,4 @@
-[https://github.com/libssh/libssh-mirror.git, Stand 07430deb9b97, Datei COPYING]
+[https://gitlab.com/libssh/libssh-mirror.git, Stand 61243d661d93, Datei COPYING]
 
 		  GNU LESSER GENERAL PUBLIC LICENSE
 		       Version 2.1, February 1999

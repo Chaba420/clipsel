@@ -1,4 +1,4 @@
-[https://github.com/freetype/freetype.git, Stand 0a0221a1347e, Datei LICENSE.TXT]
+[https://gitlab.freedesktop.org/freetype/freetype.git, Stand 84255ea20269, Datei LICENSE.TXT]
 
 FREETYPE LICENSES
 -----------------
@@ -48,9 +48,8 @@ builds) is in the public domain.
 
 --- end of LICENSE.TXT ---
 
-------------------------------------------------------------------------------
 
-[https://github.com/freetype/freetype.git, Stand 0a0221a1347e, Datei docs/FTL.TXT]
+[https://gitlab.freedesktop.org/freetype/freetype.git, Stand 84255ea20269, Datei docs/FTL.TXT]
 
                     The FreeType Project LICENSE
                     ----------------------------

@@ -1,4 +1,4 @@
-[https://github.com/adah1972/libunibreak.git, Stand bce4524907c0, Datei LICENCE]
+[https://github.com/adah1972/libunibreak.git, Stand 9266fa15190e, Datei LICENCE]
 
 Copyright (C) Wu Yongwei <wuyongwei at gmail dot com>
 Copyright (C) Tom Hacohen <tom at stosb dot com>

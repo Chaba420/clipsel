@@ -1,0 +1,45 @@
+/* Die Zeitleiste im Editor: oben der Maßstab (20 px), darunter Bilder (60) und Ton (36), ganz unten der Rollbalken (8);
+   er ragt 4 px aus der Bahn. Wird sie niedriger, geben die Bilder nach. Gelb ist die Auswahl, weiß der Zeiger. */
+#seite-bearbeiten .bahn{--massstab:20px;--ton:36px;--bilder:calc(var(--bahn,120px) - 4px - var(--massstab) - var(--ton));--nacht:#0e1011b3;-webkit-user-select:none;user-select:none}
+/* Der Rahmen rollt waagerecht. Er und das Blatt sind je 12 px breiter als die Spur, damit die Griffe am Anschlag ganz zu sehen sind */
+#seite-bearbeiten .rahmen{margin:0 -12px;overflow-x:scroll;overflow-y:hidden;overscroll-behavior-x:none}
+#seite-bearbeiten .rahmen::-webkit-scrollbar{height:8px}
+#seite-bearbeiten .rahmen::-webkit-scrollbar-track{background:none}
+#seite-bearbeiten .rahmen::-webkit-scrollbar-thumb{border:solid #0000;border-width:2px 0 0;border-radius:4px;background:#6b7277;background-clip:padding-box}
+#seite-bearbeiten .blatt{padding:0 12px}
+#seite-bearbeiten .innen{position:relative}
+#seite-bearbeiten .spur{position:relative;height:calc(var(--massstab) + var(--bilder) + var(--ton));background:linear-gradient(var(--grund) var(--massstab),var(--flaeche) 0);overflow:hidden;cursor:pointer;touch-action:none}
+/* Der Rahmen schnitte den Ring um die Spur ab, also trägt er ihn selbst */
+#seite-bearbeiten .spur:focus-visible{outline:none}
+#seite-bearbeiten .rahmen:has(.spur:focus-visible){outline:2px solid var(--akzent);outline-offset:2px;border-radius:8px}
+#seite-bearbeiten .massstab{position:absolute;inset:0 0 auto;height:var(--massstab);color:var(--leise);font-size:12px;line-height:14px;font-variant-numeric:tabular-nums}
+#seite-bearbeiten .massstab span{position:absolute;bottom:0;height:4px;border-left:1px solid var(--rand);white-space:nowrap}
+#seite-bearbeiten .massstab .haupt{height:16px;padding-left:5px;border-color:#6b7277}
+#seite-bearbeiten .streifen{position:absolute;inset:var(--massstab) 0 auto;height:var(--bilder)}
+#seite-bearbeiten .streifen canvas{position:absolute;top:0;height:100%;object-fit:cover}
+#seite-bearbeiten .helfer{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}  /* `display:none` zeichnete WebKitGTK nicht ab */
+#seite-bearbeiten .welle{position:absolute;bottom:0;height:var(--ton);color:#6b7277}
+/* Außerhalb der Auswahl abgedunkelt */
+#seite-bearbeiten .aussen{position:absolute;top:var(--massstab);bottom:0;background:var(--nacht)}
+#seite-bearbeiten .davor{left:0}
+#seite-bearbeiten .danach{right:0}
+#seite-bearbeiten .auswahl{position:absolute;top:var(--massstab);bottom:0;border:solid var(--akzent);border-width:2px 0}
+/* Die Griffe an Anfang und Ende: 16 px zum Fassen, davon 12 außerhalb der Auswahl. So bleiben beide erreichbar, wie dicht sie
+   auch liegen. Der gelbe Balken endet genau an der Grenze und verdeckt kein Bild, das im Clip bleibt. */
+#seite-bearbeiten .griff{position:absolute;z-index:1;top:var(--massstab,20px);bottom:0;width:16px;border-radius:5px;cursor:ew-resize;touch-action:none}
+#seite-bearbeiten .griff.anfang{margin-left:-12px}
+#seite-bearbeiten .griff.ende{margin-left:-4px}
+#seite-bearbeiten .griff::before{content:"";position:absolute;inset:0 4px 0 2px;border-radius:5px 0 0 5px;background:linear-gradient(var(--akzent-text),var(--akzent-text)) center/2px 24px no-repeat var(--akzent)}
+#seite-bearbeiten .griff.ende::before{inset:0 2px 0 4px;border-radius:0 5px 5px 0}
+#seite-bearbeiten .griff:focus-visible{bottom:3px;outline:2px solid var(--akzent);outline-offset:1px}
+/* Mehrere Stücke: Lücken trennen sie, das entfernte ist gedämpft und durchgestrichen, das unter dem Zeiger grau umrandet */
+#seite-bearbeiten .stueck{position:absolute;top:var(--massstab);bottom:0;border:solid #0e1011;border-width:0 1px;pointer-events:none}
+#seite-bearbeiten .stueck.weg{background:repeating-linear-gradient(135deg,#ff6b5759 0 2px,#0000 2px 9px),#0e1011d9}
+#seite-bearbeiten .stueck.hier::after{content:"";position:absolute;inset:3px 1px;border:2px solid var(--leise);border-radius:5px;box-shadow:0 0 0 1px #0e1011,inset 0 0 0 1px #0e1011}
+#seite-bearbeiten .zeiger{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px #0e1011}
+#seite-bearbeiten .zeiger::before{content:"";position:absolute;left:-4px;top:10px;border:5px solid #0000;border-top:8px solid #fff;border-bottom:0}
+#seite-bearbeiten .zeitschild{position:absolute;z-index:2;height:20px;padding:0 6px;border-radius:5px;transform:translateX(-50%);background:#3a3f43;color:var(--text);font-size:12px;font-weight:600;line-height:20px;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
+#seite-bearbeiten .zeitschild.am-griff{background:var(--akzent);color:var(--akzent-text)}
+@media (max-height:640px){#seite-bearbeiten .bahn{--ton:22px}}
+#seite-bearbeiten .zoomort{gap:0}
+@media (max-width:899px){#seite-bearbeiten .zoomort .einpassen{display:none}}  /* sonst bräche die Werkzeugzeile um */

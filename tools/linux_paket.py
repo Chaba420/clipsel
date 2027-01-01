@@ -77,6 +77,8 @@ Terminal=false
 Categories=AudioVideo;Video;Recorder;
 StartupWMClass=clipsel
 """
+RNNOISE = (WURZEL / "tools/lizenzen/RNNoise.txt").read_text("ascii")  # `COPYING` von RNNoise, oben stehen die Urheber
+_COPYRIGHT, _, _BEDINGUNGEN = RNNOISE.partition("\n\n")
 URHEBER = f"""Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: {NAME}
 Source: {ADRESSE}
@@ -84,6 +86,13 @@ Source: {ADRESSE}
 Files: *
 Copyright: 2026-2027 Chaba420
 License: GPL-3
+
+Files: usr/share/clipsel/clipping/rauschfilter.rnnn
+Copyright: {_COPYRIGHT.replace("Copyright (c) ", "").replace(chr(10), chr(10) + "           ")}
+License: BSD-3-clause
+Comment: The noise suppression model of RNNoise 0.1.1, converted by
+ tools/rauschmodell.py from src/rnn_data.c of
+ https://gitlab.xiph.org/xiph/rnnoise
 
 License: GPL-3
  This program is free software: you can redistribute it and/or modify it
@@ -97,6 +106,9 @@ License: GPL-3
  .
  On Debian systems, the full text of the license is in
  /usr/share/common-licenses/GPL-3.
+
+License: BSD-3-clause
+{textwrap.indent(_BEDINGUNGEN.strip(), " ", lambda zeile: True).replace(" " + chr(10), " ." + chr(10))}
 """
 # Übersetzt wird wie bei Debian üblich; beendet wird nichts, ein laufendes Clipsel behält seine Aufnahme.
 SKRIPTE = {

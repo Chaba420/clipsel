@@ -81,7 +81,7 @@ TEXTE = """(() => { const aus = [], gang = document.createTreeWalker(document.bo
 # Ohne Übersetzung erlaubt: Einheiten, Formate, Tastennamen, die Namen der Sprachen und „x…“, die neutralen Sätze aus Python
 NEUTRAL = re.compile(r"\b(MB|GB|KB|s|min|MP4|MKV|WebM|MOV|AVI|GIF|MP3|M4A|Opus|OGG|FLAC|WAV|Alt|F9|F10|R|Deutsch|English|x\w*)\b")
 # Knöpfe, deren Text umbricht oder nicht hineinpasst
-ENGE = """[...document.querySelectorAll('button, select')].filter((k) => k.checkVisibility() && !k.matches('.vorschau, .um-ablage'))
+ENGE = """[...document.querySelectorAll('button, select')].filter((k) => k.checkVisibility() && !k.matches('.vorschau, .um-ablage, .textgriff'))
   .filter((k) => k.scrollWidth > k.clientWidth + 1 || k.offsetHeight > 46 && !k.matches('.schalter')).map((k) => k.textContent + ' ' + k.scrollWidth + '>' + k.clientWidth)"""
 
 
@@ -145,6 +145,11 @@ class Sprache(unittest.TestCase):
         self.sende(beenden=["5"])
         schau("Frage vor dem Beenden")
         self.sende(beenden=None, info={"version": "1", "bereit": True})
+        for stand in ({"zustand": "frage", "unfertig": ["5"], "saetze": ["6"]}, {"zustand": "laeuft"}, {"zustand": "weg"},
+                      {"zustand": "fehler", "text": "7", "befehl": "8"}, {"zustand": "frage", "setup": True}):
+            self.sende(deinstallieren=stand)
+            schau("Deinstallieren: " + stand["zustand"])
+        self.sende(deinstallieren={"zustand": "bereit"})
 
         # Übersicht; die Begrüßung gibt es nur einmal je Laden, danach zeigt sie jeden Stand
         self.stelle(willkommen_gezeigt=False)
@@ -229,20 +234,22 @@ class Sprache(unittest.TestCase):
         schau("Bearbeiten lädt")
         self.js(f"App.bearbeite({json.dumps(self.pfad)}); window.V = document.querySelector('#seite-bearbeiten video')")
         self.warte("V.readyState >= 2")
-        schau("Bearbeiten")
+        for name in ("text", "stueck", "ton", "ausgabe", "bild"):
+            self.js(f"document.getElementById('reiter-{name}').click()")
+            schau("Bearbeiten " + name)
         self.js("V.dispatchEvent(new Event('error'))")
-        knopf("Hier teilen")
+        knopf("Teilen")
         schau("Teilen am Rand")
         def zeiger(sekunden: float) -> None:
             self.js(f"V.currentTime = {sekunden}")
             self.warte(f"!V.seeking && Math.abs(parseFloat(document.querySelector('.zeiger').style.left) - {sekunden / 6 * 100}) < 0.1")
         zeiger(2)
-        knopf("Hier teilen")
+        knopf("Teilen")
         schau("Bearbeiten geteilt")
-        knopf("Stück entfernen")
+        knopf("Entfernen")
         schau("Bearbeiten entfernt")
         zeiger(4)
-        knopf("Hier teilen")
+        knopf("Teilen")
         schau("Bearbeiten zwei entfernt")
         zeiger(1)
         schau("Bearbeiten letztes Stück")
@@ -250,16 +257,27 @@ class Sprache(unittest.TestCase):
                 " for (let i = 0; i < 25; i++) document.querySelectorAll('#seite-bearbeiten .griff')[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))")
         self.warte("!V.seeking")
         zeiger(5)
-        knopf("Hier teilen")
+        knopf("Teilen")
         schau("Teilen außerhalb")
+        for _ in range(8):
+            self.js("document.getElementById('reiter-text').click()")
+            knopf("Text hinzufügen")
+        schau("Bearbeiten Text")
+        self.js("Editor.aendere(() => { Editor.wahl().texte[0].text = ' '; })")
+        schau("Bearbeiten leerer Text")
+        self.js("Editor.aendere(() => { Editor.wahl().texte = []; })")
         self.js("V.dispatchEvent(new Event('play'))")
         schau("Abspielen beim Bearbeiten")
         self.js("V.dispatchEvent(new Event('pause'))")
+        self.js("document.getElementById('reiter-ausgabe').click()")
         knopf("Weitere Formate")
         for wert in self.js("[...document.querySelectorAll('#seite-bearbeiten [data-wert]')].map((k) => k.dataset.wert)"):
             self.js(f"document.querySelector('#seite-bearbeiten [data-wert=\"{wert}\"]').click()")
             schau("Bearbeiten " + wert)
         self.js("document.querySelector('#seite-bearbeiten [data-wert=\"mp4\"]').click()")
+        for mb in (10, 0):
+            self.js(f"document.querySelector('#tafel-ausgabe [data-wert=\"{mb}\"]').click()")
+            schau(f"Bearbeiten {mb} MB")
         self.js("document.querySelector('#seite-bearbeiten .schalter').click()")
         for wert, hoch in (("quadrat", False), ("klassisch", True)):
             if hoch:  # wie bei einem Video vom Handy, dann geht es nach oben und unten
@@ -270,8 +288,12 @@ class Sprache(unittest.TestCase):
                 schau(f"Ausschnitt {wert} {lage}")
         self.js("delete V.videoWidth; delete V.videoHeight; document.querySelector('#seite-bearbeiten [data-wert=\"original\"]').click()")
         for n in (0, 50, 150):
-            self.js(f"(() => {{ const r = document.querySelector('#seite-bearbeiten .wahlen input'); r.value = {n}; r.dispatchEvent(new Event('input')); }})()")
+            self.js(f"(() => {{ const r = document.querySelector('#seite-bearbeiten .lautschild input'); r.value = {n}; r.dispatchEvent(new Event('input')); }})()")
             schau(f"Lautstärke {n}")
+        zeiger(1)  # in ein Stück, das bleibt
+        for i, n in ((0, 0), (0, 120), (1, 2), (1, 1)):
+            self.js(f"(() => {{ const r = document.querySelectorAll('.stueckort input')[{i}]; r.value = {n}; r.dispatchEvent(new Event('input')); }})()")
+            schau(f"Stück {i} {n}")
         self.sende(clips=[{**c, "einzeln": True} for c in self.clips])
         self.js(f"App.gehe('clips'); App.bearbeite({json.dumps(self.pfad)})")
         for paar in ((100, 100), (150, 0), (0, 150)):
@@ -303,8 +325,10 @@ class Sprache(unittest.TestCase):
         self.stelle(mikrofon=True)
         schau("Einstellungen")
         self.sende(menue=False)  # Linux: anderer Name für den Autostart, dazu das Anwendungsmenü
-        schau("Einstellungen unter Linux")
-        for zustand in ("bereit", "sucht", "aktuell", "neu", "leer", "offline", "stumm"):  # Suche nach Updates, auch nur Linux
+        for filter_ in (True, False):
+            self.sende(rauschfilter=filter_)
+            schau(f"Einstellungen, Rauschfilter {filter_}")
+        for zustand in ("bereit", "sucht", "aktuell", "neu", "woanders", "leer", "offline", "stumm"):  # Suche nach Updates
             self.sende(update={"zustand": zustand, "version": "1"})
             schau("Update " + zustand)
         self.sende(platz={"frei": 3 * 1024 ** 3, "wenig": True, "puffer_frei": 2 * 1024 ** 3}, tasten={"taste_clip": "x"}, mikrofone=[])
@@ -331,7 +355,7 @@ class Sprache(unittest.TestCase):
             self.taste(feld, taste, **zusatz)
             schau(f"Taste {taste} {zusatz}")
         self.taste(feld, "Escape")
-        for name in ("Strg+Alt+Pos1", "Druck", "Rollen", "Strg+Einfg", "Alt+Entf", "Alt+Ende", "Alt+Bild auf", "Alt+Bild ab"):
+        for name in ("Strg+Alt+Pos1", "Druck", "Rollen", "Strg+Einfg", "Alt+Entf", "Alt+Ende", "Alt+Bild auf", "Alt+Bild ab", "Super+Ende"):
             self.stelle(taste_clip=name)
             schau("Taste " + name)
 
@@ -356,6 +380,7 @@ class Sprache(unittest.TestCase):
         fehlt = {satz for satz, m in muster.items() if not any(m.fullmatch(g) for g in gesehen)}
         self.assertLessEqual(fehlt, {
             "Marke am Bildschirmrand", "Clipsel läuft weiter, wenn du dieses Fenster schließt. Ein Klick auf die Marke öffnet es wieder.",  # nur Linux
+            "Diese Taste braucht zusätzlich Strg, Alt oder Super.",  # auch nur dort
             "Mehr als {n} Stücke gehen nicht.", "Das sind zu viele auf einmal. Höchstens {n} Clips gehen zusammen.",
             "Höchstens {n} Clips lassen sich zusammenfügen.", "Diese Clips sind nicht mehr da.",
             "Der Clip ist nicht mehr im Ordner.", "Hineinziehen geht hier nicht. Klicke auf die Fläche und wähle die Dateien aus."})

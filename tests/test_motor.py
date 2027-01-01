@@ -175,6 +175,9 @@ class MotorTest(Basis):
             self.assertEqual(stelle.call_args.args[0]["mikrofon_laut"], 150)
             time.sleep(0.3)
             self.assertIs(self.m._prozess, erster)
+            self.assertTrue(self.m._e.setze("rauschfilter", True))  # wie das Mikrofon selbst nur mit einem neuen FFmpeg
+            self.m.neu_einstellen()
+            erster = self.warte(lambda: self.m._prozess is not erster and self.m._prozess)
             art.return_value = ("anders",)
             self.m.neu_einstellen()
             self.warte(lambda: self.m._prozess not in (None, erster))
@@ -827,7 +830,7 @@ class Waechter(unittest.TestCase):
         self.strom = self.m._strom = mock.Mock()
         self.strom.tonart.return_value = ()
         self.strom.bild_ruht.return_value = False
-        self.strom.gesperrt.return_value = False
+        self.strom.gesperrt.return_value = self.strom.umgeschaltet.return_value = False
         self.strom.nimm_besseren.return_value = False
         self.strom.ton_weg.return_value = False
         self.strom.neuer_ausfall.return_value = ""
@@ -888,6 +891,16 @@ class Waechter(unittest.TestCase):
         self.stueck()
         self.assertTrue(self.sekunden(1))
         self.assertEqual(self.meldungen, [("hinweis", {"text": "Das Mikrofon fehlt."})])
+
+    def test_mikrofon_fehlt_erst_spaeter(self) -> None:
+        """Windows öffnet es in einem eigenen Thread. Der Satz kommt dann mitten im Betrieb, und FFmpeg läuft weiter."""
+        self.laeuft_an()
+        self.strom.neuer_ausfall.side_effect = ["", "Das Mikrofon fehlt.", ""]
+        for _ in range(3):
+            self.stueck()
+            self.m._runde()
+        self.assertEqual([m for m in self.meldungen if m[0] == "hinweis"], [("hinweis", {"text": "Das Mikrofon fehlt."})])
+        self.strom.stoppe.assert_not_called()
 
     def test_lange_aufnahme_liest_den_ordner_nicht_staendig(self) -> None:
         """Nach zehn Stunden liegen dort 36 000 Stücke, und den Ordner mehrmals je Sekunde zu lesen kostete ein Drittel eines Prozessorkerns."""
@@ -1074,6 +1087,26 @@ class Waechter(unittest.TestCase):
             pausen.append(round(self.m._fruehestens - time.monotonic(), 1))
         self.assertEqual(pausen, [0.5, 2.0, 8.0, 30.0, 30.0])
         self.assertTrue(self.m._gescheitert)
+        self.m._sofort()
+        pausen.clear()
+        for _ in range(5):
+            self.m._fehlstart(umgeschaltet=True)
+            pausen.append(round(self.m._fruehestens - time.monotonic(), 1))
+        self.assertEqual(pausen, [0.5, 0.5, 2.0, 8.0, 30.0])
+
+    def test_ursache_im_protokoll(self) -> None:
+        """Mit dem Text, den FFmpeg 9.0.2 wirklich schreibt. Die letzten Zeilen sagen nie, woran es lag."""
+        grund = "[Parsed_ddagrab_0 @ 0000019f06ce48c0] Failed to enumerate DXGI output 9"
+        folgen = ["[Parsed_ddagrab_0 @ 0000019f06ce48c0] Failed to configure output pad on Parsed_ddagrab_0",
+                  "[fc#0 @ 0000019f072c4540] Error configuring filter graph: Generic error in an external library",
+                  "[fc#0 @ 0000019f072c4540] Task finished with error code: -542398533 (Generic error in an external library)",
+                  "[vost#0:0/h264_nvenc @ 0000019f06f51940] [enc:h264_nvenc @ 0000019f06e6fcc0] Could not open encoder before EOF"]
+        self.assertEqual(motormodul._ursache([grund, *folgen]), grund)
+        self.assertEqual(motormodul._ursache(["alt", "davor", grund, *folgen]), f"davor / {grund}")
+        self.assertEqual(motormodul._ursache(folgen[2:]), " / ".join(folgen[2:]))
+        neun_eins = "[fc#0 @ 000001c96bac1640] Task finished with error: Generic error in an external library"
+        self.assertEqual(motormodul._ursache([grund, neun_eins, *folgen[3:]]), grund)
+        self.assertEqual((motormodul._ursache(["eine"]), motormodul._ursache([])), ("eine", ""))
 
     def test_lange_aufnahme_kostet_nicht_mehr(self) -> None:
         """Der Zustand wird mehrmals je Sekunde gefragt und darf nicht jedes Stück einer langen Aufnahme ansehen."""

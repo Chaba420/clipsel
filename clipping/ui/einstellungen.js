@@ -139,16 +139,19 @@
     const wert = neu('span', { className: 'wert' });
     const feld = neu('input', { type: 'range', className: 'regler', id: 'e-' + name, min: '0', max: '200', step: '10' });
     feld.setAttribute('aria-label', text);
-    let warten = 0, offen = false;
+    let warten = 0, offen = false, gesendet = null;  // gesendet: der letzte Wert, der bei Python ist
     const zeige = () => { const n = feld.value; schreibe(wert, t('{n} %', { n })); feld.setAttribute('aria-valuetext', t('{n} Prozent', { n })); };
     feld.addEventListener('input', () => { offen = true; clearTimeout(warten); zeige(); });
-    feld.addEventListener('change', () => {
+    const bald = () => {
       clearTimeout(warten);
       offen = true;
-      warten = setTimeout(() => { offen = false; setze(name, Number(feld.value)); }, 400); // mehrere Pfeiltasten zählen als eine Änderung
-    });
+      warten = setTimeout(() => { offen = false; setze(name, gesendet = Number(feld.value)); }, 400); // mehrere Pfeiltasten zählen als eine Änderung
+    };
+    feld.addEventListener('change', bald);
+    // Gleich noch einmal angefasst und dort losgelassen, wo er stand, meldet der Regler kein `change`, und der Wert von eben fehlte
+    for (const ende of ['pointerup', 'pointercancel']) feld.addEventListener(ende, () => { if (offen && Number(feld.value) !== gesendet) bald(); else offen = false; });
     const z = neu('div', { className: 'row unter' }, neu('span', { className: 'leise', textContent: t('Lautstärke') }), neu('span', { className: 'schiene' }, feld, wert));
-    return { zeile: z, zeige: (w) => { if (!offen && w !== undefined) { feld.value = String(w); zeige(); } } };
+    return { zeile: z, zeige: (w) => { if (!offen && w !== undefined) { gesendet = w; feld.value = String(w); zeige(); } } };
   };
   const tonLaut = lautstaerke('ton_laut', t('Lautstärke des Computertons'));
   const mikrofonLaut = lautstaerke('mikrofon_laut', t('Lautstärke des Mikrofons'));
@@ -157,6 +160,10 @@
   mikrofonGeraet.feld.setAttribute('aria-label', t('Mikrofon auswählen'));
   const mikrofonSatz = neu('p', { className: 'hinweis', id: 'e-mikrofon-satz' });
   mikrofonSatz.setAttribute('role', 'status');
+  App.stand.rauschfilter = null;  // bis Python nachgesehen hat; false: FFmpeg kann es hier nicht
+  const rauschZeile = schalter('rauschfilter', t('Störgeräusche unterdrücken')), rauschSatz = neu('p', { className: 'hinweis', id: 'e-rauschfilter-satz' });
+  rauschZeile.classList.add('unter', 'leise');
+  rauschZeile.lastChild.setAttribute('aria-describedby', rauschSatz.id);
   const pegel = neu('span'), pegelBalken = neu('div', { className: 'balken' }, pegel);
   pegelBalken.setAttribute('role', 'meter');
   pegelBalken.setAttribute('aria-label', t('Pegel des Mikrofons'));
@@ -169,6 +176,8 @@
   };
   zeigePegel(0);
   document.addEventListener('pegel', (e) => zeigePegel(e.detail));
+
+  const danachRausch = neu('span', { textContent: ' ' + t('Das gilt auch für „Störgeräusche unterdrücken“.') });
 
   let mikrofonStand = '';
   const zeigeTon = () => {
@@ -189,6 +198,11 @@
     schreibe(mikrofonSatz, !werte.mikrofon || !da ? '' : !da.length ? t('Gerade ist kein Mikrofon angeschlossen.')
       : fehlt ? t('Das gewählte Mikrofon ist nicht angeschlossen. Bis es wieder da ist, gilt das Standardgerät.') : '');
     mikrofonSatz.hidden = !mikrofonSatz.textContent;
+    const filter = App.stand.rauschfilter;
+    rauschZeile.hidden = rauschSatz.hidden = !werte.mikrofon || filter === null;
+    schreibe(rauschSatz, filter === false ? t('Das geht auf diesem Computer gerade nicht. Dein Mikrofon wird unverändert aufgenommen.')
+      : t('Lüfter, Rauschen und Tastatur werden leiser, deine Stimme bleibt.'));
+    danachRausch.hidden = rauschZeile.hidden;
   };
 
   // Python liest die Mikrofone neu und misst den Pegel, solange diese Seite zu sehen ist
@@ -260,7 +274,9 @@
     if (!taste) return { satz: t('Diese Taste geht nicht. Nimm eine F-Taste oder etwas wie Strg + Alt + R.') };
     const zusatz = [e.ctrlKey && 'Strg', e.altKey && 'Alt', e.shiftKey && 'Umschalt', (e.metaKey || superUnten) && 'Super'].filter(Boolean);
     const allein = /^F\d+$/.test(taste) || ['Druck', 'Pause', 'Rollen'].includes(taste);
-    if (!allein && !zusatz.some((z) => z !== 'Umschalt')) return { satz: t('Diese Taste braucht zusätzlich Strg, Alt oder Super.') };
+    if (!allein && !zusatz.some((z) => z !== 'Umschalt')) {
+      return { satz: window.chrome && window.chrome.webview ? t('Diese Taste braucht zusätzlich Strg, Alt oder die Windows-Taste.') : t('Diese Taste braucht zusätzlich Strg, Alt oder Super.') };
+    }
     return { wert: [...zusatz, taste].join('+') };
   };
 
@@ -381,6 +397,7 @@
   const danachSatz = neu('p', { className: 'hinweis', hidden: true,
     textContent: t('Gerade läuft eine Aufnahme. Quelle, Auflösung, Bilder pro Sekunde, Qualität und das Ein- oder Ausschalten von Ton und Mikrofon ändern sich erst danach.') });
   danachSatz.setAttribute('role', 'status');
+  danachSatz.append(danachRausch);
 
   // Für eine Fehlermeldung. Python sammelt die Angaben, sobald diese Seite aufgeht, und bestimmt, was darin steht
   const version = neu('span', { className: 'leise' }), angaben = knopf(t('Angaben kopieren'), () => App.senden('info_kopieren'));
@@ -404,12 +421,13 @@
   updateSuchen.setAttribute('aria-describedby', 'e-update-satz');
   const updateZeile = zeile(updateMeldung, neu('span', { className: 'knoepfe' }, updateSeite, updateSuchen));
   const updateSatz = neu('p', { className: 'hinweis', id: 'e-update-satz', textContent: t('Erst mit diesem Klick fragt Clipsel bei GitHub nach der neuesten Version. Von selbst sucht es nie.') });
-  App.stand.update = null;  // bleibt es dabei (Windows), fehlt die Zeile
+  App.stand.update = null;  // ohne Auskunft von Python fehlt die Zeile
   const zeigeUpdate = () => {
     const { zustand, version: neue } = App.stand.update || {};
     updateZeile.hidden = updateSatz.hidden = !zustand;
     schreibe(updateMeldung, {
       aktuell: t('Clipsel ist aktuell.'), neu: t('Version {version} ist da.', { version: neue }), leer: t('Es ist noch keine Version veröffentlicht.'),
+      woanders: t('Version {version} gibt es noch nicht für Windows.', { version: neue }),
       offline: t('Keine Verbindung. Prüfe dein Internet und versuche es noch einmal.'),
       stumm: t('GitHub antwortet gerade nicht. Versuche es später noch einmal.'),
     }[zustand] || '');
@@ -421,6 +439,56 @@
   };
   zeigeUpdate();
 
+  // Nur installiert, unter Linux aus dem .deb. Python stellt und schließt das Fenster über `stand.deinstallieren`, den Befehl kennt allein
+  // Python. Mit `setup` (Windows) fragt danach das Deinstallationsprogramm, und gelöscht werden nur die Programmdateien.
+  const wegKnopf = knopf(t('Clipsel deinstallieren'), () => App.senden('deinstallieren'));
+  const wegZeile = zeile(neu('span', { className: 'leise', textContent: t('Deine Clips bleiben dabei erhalten.') }), wegKnopf);
+  const wegTitel = neu('h2', { id: 'weg-titel' }), wegInhalt = neu('div', { id: 'weg-was' }), wegReihe = neu('div', { className: 'knopfreihe' });
+  const wegHaken = neu('input', { type: 'checkbox' });
+  const wegFrage = neu('dialog', { className: 'frage weg' }, wegTitel, wegInhalt, wegReihe);  // steht nur in der Seite, solange es offen ist
+  const wegNein = () => App.senden('deinstallieren_nicht');
+  wegKnopf.id = 'e-weg';
+  wegFrage.setAttribute('aria-labelledby', wegTitel.id);
+  wegFrage.setAttribute('aria-describedby', wegInhalt.id);
+  wegFrage.addEventListener('cancel', (e) => { e.preventDefault(); if (wegReihe.hasChildNodes()) wegNein(); });
+  App.stand.deinstallieren = null;  // bleibt es dabei, fehlt die Zeile
+  const zeigeWeg = () => {
+    const { zustand, setup, unfertig = [], saetze = [], text, befehl } = App.stand.deinstallieren || {};
+    wegZeile.hidden = !zustand;
+    if (!zustand || zustand === 'bereit') {
+      if (!wegFrage.open) return;
+      wegFrage.close();
+      wegFrage.remove();
+      App.fange(wegKnopf);
+      return;
+    }
+    const absatz = (satz, className = '') => neu('p', { className, textContent: satz });
+    const nein = knopf(zustand === 'frage' ? t('Abbrechen') : t('Schließen'), wegNein);
+    nein.classList.add('p');
+    wegTitel.textContent = { frage: t('Clipsel deinstallieren?'), laeuft: t('Clipsel deinstallieren'), weg: t('Clipsel ist deinstalliert'), fehler: t('Clipsel ist noch installiert') }[zustand];
+    wegInhalt.replaceChildren(...{
+      frage: () => [...(setup ? [absatz(t('Deine Clips bleiben, wo sie sind. Einstellungen, Sterne und Zwischendaten bleiben auch.'))]
+        : [absatz(t('Deine Clips bleiben, wo sie sind. Einstellungen und Sterne bleiben auch, außer du setzt den Haken.')),
+          neu('label', {}, wegHaken, t('Auch Einstellungen und Sterne löschen'))]),
+        ...unfertig.map((satz) => absatz(satz)), ...(unfertig.length ? [absatz(t('Deinstallierst du jetzt, wird das nicht fertig. Deine Originale bleiben unverändert.'))] : []),
+        ...saetze.map((satz) => absatz(satz)), absatz(setup ? t('Danach öffnet sich das Deinstallationsprogramm. Brichst du dort ab, läuft Clipsel einfach weiter.')
+          : t('Danach fragt dein System nach deinem Passwort.'), 'leise')],
+      laeuft: () => [absatz(t('Dein System fragt jetzt nach deinem Passwort. Danach dauert das Entfernen ein paar Sekunden.'))],
+      weg: () => [absatz(t('Clipsel beendet sich gleich. Läuft noch eine Aufnahme, wird sie vorher gespeichert.'))],
+      fehler: () => [absatz(text), ...(befehl ? [absatz(t('Du kannst es auch selbst im Terminal entfernen:')), neu('code', { textContent: befehl })] : [])],
+    }[zustand]());
+    wegReihe.replaceChildren(...{
+      frage: () => [nein, knopf(t('Deinstallieren'), () => App.senden('deinstallieren_doch', { einstellungen: wegHaken.checked }))], fehler: () => [nein],
+    }[zustand]?.() || []);
+    if (!wegFrage.open) {
+      wegHaken.checked = false;
+      document.body.append(wegFrage);
+      wegFrage.showModal();
+    }
+    if (nein.isConnected) nein.focus(); else wegFrage.focus();
+  };
+  zeigeWeg();
+
   seite.append(
     neu('h1', { textContent: t('Einstellungen') }), danachSatz,
     neu('div', { className: 'raster' },
@@ -430,12 +498,12 @@
         titel(t('Nach dem Clip')), schalter('fenster_zeigen', t('Kleines Fenster zeigen')), schalter('kopieren', t('Automatisch in die Zwischenablage')), signalton, tonSatz),
       neu('section', {},
         titel(t('Ton')), schalter('ton', t('Ton vom Computer')), tonLaut.zeile,
-        schalter('mikrofon', t('Mikrofon')), mikrofonGeraet.zeile, mikrofonSatz, mikrofonLaut.zeile, pegelZeile,
+        schalter('mikrofon', t('Mikrofon')), mikrofonGeraet.zeile, mikrofonSatz, mikrofonLaut.zeile, pegelZeile, rauschZeile, rauschSatz,
         titel(t('Speicherort')), zeile(ordnerText, knopf(t('Ordner ändern'), () => App.senden('ordner_waehlen'))), freiSatz,
         neu('p', { className: 'hinweis', textContent: t('Clips bleiben auf diesem Computer. Es wird nichts hochgeladen.') }),
         titel(t('Programm')), sprache.zeile, autostart, menue,
         zeile(neu('span', { className: 'leise', textContent: t('Danach nimmt Clipsel nichts mehr auf.') }), knopf(t('Clipsel beenden'), () => App.senden('beenden'))),
-        zeile(version, angaben), updateZeile, updateSatz)),
+        zeile(version, angaben), updateZeile, updateSatz, wegZeile)),
     neu('div', { className: 'mehrkopf' }, neu('h2', {}, mehrKnopf), mehrSatz),
     mehr);
 
@@ -465,9 +533,10 @@
   App.beiAenderung((geaendert) => {
     if (geaendert.has('info')) zeigeInfo();
     if (geaendert.has('update')) zeigeUpdate();
+    if (geaendert.has('deinstallieren')) zeigeWeg();
     if (geaendert.has('zustand')) danachSatz.hidden = App.stand.zustand.aufnahme_seit == null;
     if (['platz', 'clips', 'clips_offen'].some((k) => geaendert.has(k))) zeigeFrei();
-    if (['einstellungen', 'tasten', 'monitore', 'autostart', 'menue', 'mikrofone'].some((k) => geaendert.has(k))) zeigeStand(); // `zustand` kommt jede Sekunde und zählt hier nicht
+    if (['einstellungen', 'tasten', 'monitore', 'autostart', 'menue', 'mikrofone', 'rauschfilter'].some((k) => geaendert.has(k))) zeigeStand(); // `zustand` kommt jede Sekunde und zählt hier nicht
     if (zurSprache && geaendert.has('einstellungen')) { zurSprache = false; if (!seite.hidden) sprache.feld.focus(); }  // erst jetzt steht alles an seinem Platz
   });
   zeigeStand();

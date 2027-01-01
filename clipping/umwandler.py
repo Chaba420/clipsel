@@ -16,13 +16,14 @@ import threading
 import time
 import uuid
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
-from . import aufnahme, hdr, reste, tonspuren, verbinden, wasserzeichen
+from . import aufnahme, ebenen, hdr, reste, tonspuren, verbinden, wasserzeichen
 from .pfade import lege_clipordner
-from .prozess import NUR_MEDIEN as _QUELLE, mit_uns, ohne_beginn
+from .prozess import NUR_MEDIEN as _QUELLE, NEBENHER, beende_hart, mit_uns, ohne_beginn, probiere
 from .sprache import Satz
 
 VIDEO = ("mp4", "mkv", "webm", "mov", "avi", "gif")
@@ -70,12 +71,17 @@ _SPRUNG = 10.0  # Sekunden; eine längere Lücke wird übersprungen statt dekodi
 _MEISTE_EINGABEN = 4  # jede Eingabe hat einen eigenen Decoder, der bei großen Bildern viel Arbeitsspeicher braucht
 _BLENDE = 0.005  # Sekunden; ohne sie knackt der Ton an der Schnittstelle
 _WEICH = 0.5  # Sekunden; so lange blendet `Auftrag.blende` ein und aus, bei kurzen Ergebnissen je höchstens ein Drittel
-_ATEMPO_FRUEH = {0.5: 20, 1.5: 7, 2: 5}  # Millisekunden, um die `atempo` den Ton zu früh ausgibt (gemessen)
+# Millisekunden, um die `atempo` den Ton zu früh ausgibt (gemessen). Alles, was das Tempo eines Stücks mal das des ganzen Clips ergeben kann
+_ATEMPO_FRUEH = {0.25: 70, 0.5: 20, 0.75: 14, 1.5: 7, 2: 5, 2.25: 9, 3: 9, 4: 8}
+_ATEMPO_KURZ = 0.05  # Sekunden der Quelle; so viel behält `atempo` am Ende höchstens für sich
 _RAND = 0.05  # Sekunden; um so viel ist der Ton oft länger als das Bild, ohne dass es auffällt
+# FFmpeg nennt die Bildrate mit zwei Stellen. Nur bei Kinofilmen ist das zu ungenau: Alle vier Minuten ruckelte das Bild ein paar Sekunden lang
+_GENAUE_RATE = {"23.98": 24000 / 1001, "47.95": 48000 / 1001}
 _ZURUECK = (2.0, 10.0, 60.0, math.inf)  # Sekunden; so weit vorn sucht `_suche` nacheinander, wenn es kein Paket findet
 _WEIT = 1e6  # Sekunden; hinter dem Ende jeder Datei
 _LETZTE = 12  # Bilder; mehr als x264 und NVENC mit B-Bildern je umsortieren
 _SPIEL = 0.0006  # Sekunden; Matroska rundet Bildzeiten auf Millisekunden
+_MEISTE_BILDER = 1000.0  # je Sekunde; liegen drei Bilder ganz dicht beieinander, nennt eine Datei auch 90.000, und jede feste Rate füllte sie auf
 
 # Höchstgröße
 _RESERVE = 0.995  # ein Ergebnis gilt nur bis zu diesem Teil der Grenze als passend
@@ -125,7 +131,17 @@ class Auftrag:
     stimmen: Optional[tuple[int, int]] = None  # Computerton und Mikrofon einzeln, 0 bis 150; nur bei Clips mit einzelnen Tonspuren, ersetzt `lautstaerke`
     quellen: tuple[Path, ...] = ()  # mehrere Clips in dieser Folge zu einem MP4; `quelle` ist dann der erste, sonst zählt nur `groesse`
     wasserzeichen: bool = False  # „made with Clipsel“ unten links in jedes Bild; zählt nur für Videos, die groß genug dafür sind
+    # Je Stück (Tempo, Lautstärke in Prozent, Zoom als (x, y, Faktor) oder None); leer oder so viele wie Stücke. Zählt zusätzlich zu
+    # `tempo` und `lautstaerke`, die für den ganzen Clip gelten
+    eigen: tuple[tuple[float, int, Optional[tuple[float, float, float]]], ...] = ()
+    texte: tuple["ebenen.Text", ...] = ()  # fertig gemalte Texte über dem Bild, Zeiten in der Quelle; Tonformate übergehen sie
     mit_egal: bool = True  # Lässt sich dort, wo der Auftrag herkommt, die Höchstgröße „Egal“ wählen? Nur für die Sätze, wenn es nicht passt
+
+
+def eigen_geht(tempo: Any, laut: Any, zoom: Any) -> bool:
+    """Ist das ein erlaubter Eintrag für `Auftrag.eigen`? Zahlen müssen es schon sein."""
+    return (tempo in TEMPO and 0 <= laut <= 150 and laut % 5 == 0
+            and (zoom is None or len(zoom) == 3 and 0 <= zoom[0] <= 1 and 0 <= zoom[1] <= 1 and 1 < zoom[2] <= 4))
 
 
 @dataclass(frozen=True)
@@ -183,6 +199,12 @@ def _kanaele(anordnung: str) -> int:
     if not zahl:
         return {"mono": 1, "hexagonal": 6, "octagonal": 8, "cube": 8, "hexadecagonal": 16}.get(anordnung, 4 if anordnung.startswith("quad") else 2)
     return int(zahl[1]) if zahl[1] else (int(zahl[2]) + 1) ** 2 if zahl[2] else sum(map(int, zahl[3].split(".")))
+
+
+def _rate(name: str, rest: str) -> float:
+    """„fps“, „tbr“ oder „tbn“ aus FFmpegs Zeile zur Videospur; 0: steht nicht da. „90k tbr“ passt nicht und sagt auch nichts."""
+    wert = re.search(rf"([\d.]+) {name}\b", rest)
+    return _GENAUE_RATE.get(wert[1], float(wert[1])) if wert else 0.0
 
 
 def _plaetze(anzahl: int) -> str:
@@ -266,7 +288,7 @@ def _untersuche(pfad: Path, offen: tuple[int, ...] = ()) -> Optional[dict[str, A
                                 "ton": ton is not None, "video_codec": video and video["codec"],
                                 "ton_codec": ton and ton["codec"], "video_index": video and video["index"],
                                 "ton_index": ton and ton["index"], "drehung": 0, "sar": 1.0, "fps": 0.0,
-                                "yuv420p": False, "tbr": 0.0, "wechselnd": False, "hdr": "", "farbe": ("", ""),
+                                "yuv420p": False, "tbr": 0.0, "tbn": 0.0, "wechselnd": False, "hdr": "", "farbe": ("", ""),
                                 "kanaele": _kanaele(spuren) if ton else 0, "misch": misch, "abtastrate": int(hertz[1]) if hertz else 48000,
                                 "namenlos": re.fullmatch(r"(9|1\d|2[0-3]) channels", spuren) is not None,  # ab 24 fehlen `_plaetze` die Namen
                                 "mono": re.match(r"(mono|1 channels)\b", spuren) is not None,
@@ -289,10 +311,7 @@ def _untersuche(pfad: Path, offen: tuple[int, ...] = ()) -> Optional[dict[str, A
             if video["drehung"] % 180 == 90:
                 breite, hoehe = hoehe, breite
                 info["sar"] = 1 / info["sar"]
-            fps = re.search(r"([\d.]+) fps", rest)
-            tbr = re.search(r"([\d.]+) tbr", rest)  # „90k tbr“ passt nicht und sagt auch nichts
-            info["tbr"] = float(tbr[1]) if tbr else 0.0
-            info.update(breite=breite, hoehe=hoehe, drehung=video["drehung"], fps=float(fps[1]) if fps else 0.0,
+            info.update(breite=breite, hoehe=hoehe, drehung=video["drehung"], fps=_rate("fps", rest), tbr=_rate("tbr", rest), tbn=_rate("tbn", rest),
                         yuv420p=re.search(r", yuv420p[(,]", rest) is not None, hdr=hdr.filter_dazu(rest))
             info["wechselnd"] = 0 < info["fps"] < _bildrate(info) * 0.998
             farbe = re.search(r", \w+(?:\((?:(tv|pc)\b(?:, )?)?(\w+)?[^()]*\))?, \d+x\d+", rest)
@@ -348,8 +367,16 @@ def _hdr_filter(quelle: Path, info: dict[str, Any], ab: float) -> str:
     return info["hdr"]
 
 
+def _zaehlt_grob(info: dict[str, Any]) -> bool:
+    """AVI kennt nur ganze Bilder als Zeit, GIF nur Hundertstel."""
+    return 0 < info.get("tbn", 0) < 1000
+
+
 def _paketzeiten(quelle: Path, info: dict[str, Any], ab: float, dauer: float, spur: str) -> Optional[list[float]]:
     """Anzeigezeiten der Pakete einer Spur, vom Schlüsselbild vor `ab` an und `dauer` Sekunden weiter; None, wenn FFmpeg scheitert."""
+    if _zaehlt_grob(info):  # Nach einem Sprung zwischen zwei Bilder rundet FFmpeg die Zeiten: lieber genau auf eines springen
+        davor = math.floor(ab * info["tbn"] + 1e-3) / info["tbn"]
+        ab, dauer = davor, dauer + ab - davor
     befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"] + _ab(ab) + _QUELLE + [
         "-i", f"file:{quelle}", "-map", f"0:{info[f'{spur}_index']}", "-c", "copy", "-copypriorss", "1", "-t", f"{dauer:.6f}", "-f", "framecrc", "-"]
     if info["strom"]:  # siehe `_mitlesen`
@@ -466,16 +493,38 @@ def _gruppen(stuecke: list[tuple[float, float]]) -> list[list[tuple[float, float
     return [stuecke[von:bis] for von, bis in zip([0] + grenzen, grenzen + [len(stuecke)])]
 
 
-def _tonstueck(von: float, bis: float, erstes: bool, letztes: bool) -> str:
+def _atempo(tempo: float) -> str:
+    """`atempo` verträgt 0,5 bis 2; darüber ließe es Ton aus, statt ihn zu raffen."""
+    teile = []
+    while not 0.5 <= tempo <= 2:
+        teile.append(0.5 if tempo < 1 else 1.5 if tempo < 3 else 2)
+        tempo /= teile[-1]
+    return ",".join(f"atempo={t:g}" for t in teile + [tempo])
+
+
+def _vorlauf(tempo: float) -> float:
+    """So viele Sekunden der Quelle muss der Ton früher anfangen, damit er hinter `atempo` zum Bild passt."""
+    return _ATEMPO_FRUEH[tempo] / 1000 * tempo if tempo != 1 else 0.0
+
+
+def _tonstueck(von: float, bis: float, erstes: bool, letztes: bool, tempo: float = 1, laut: int = 100) -> str:
     """Filter für den Ton eines Stücks. Lücken und ein zu kurzer Ton werden mit Stille gefüllt, damit er genau so lang ist wie sein Bild."""
+    dauer, fehlt = (bis - von) / tempo, 0.0
+    if tempo != 1:  # Vorn und hinten etwas mehr nehmen, sonst stünde an jeder Naht eine hörbare Lücke. Was vor dem Anfang fehlt, bleibt Stille
+        fehlt = max(0.0, _vorlauf(tempo) - von)
+        von, bis = von - _vorlauf(tempo) + fehlt, bis + _ATEMPO_KURZ
     laenge = bis - von
     kette = [f"atrim={von:.6f}:{bis:.6f}", f"asetpts=PTS-{von:.6f}/TB", "aresample=async=1:first_pts=0",
              f"apad=whole_dur={laenge:.6f}", "asetpts=N/SR/TB",  # ganz ohne Ton gibt `apad` der Stille keine Zeit, daran scheitert `concat`
              f"atrim=end={laenge:.6f}"]
+    if tempo != 1:  # nicht mit `adelay`: Davon kämen in FFmpeg 9 höchstens 2048 Abtastwerte Stille an, und der ganze Ton läge zu früh
+        kette += [_atempo(tempo)] + ([f"asetpts=PTS+{fehlt / tempo:.6f}/TB,aresample=async=1:first_pts=0"] if fehlt else []) + [f"apad=whole_dur={dauer:.6f}", f"atrim=end={dauer:.6f}"]
+    if laut != 100:
+        kette.append(f"volume={laut / 100:g}")
     if not erstes:
         kette.append(f"afade=d={_BLENDE}")
     if not letztes:
-        kette.append(f"afade=t=out:st={laenge - _BLENDE:.6f}:d={_BLENDE}")
+        kette.append(f"afade=t=out:st={dauer - _BLENDE:.6f}:d={_BLENDE}")
     return ",".join(kette)
 
 
@@ -499,48 +548,60 @@ def _tonquelle(a: Auftrag, info: dict[str, Any], eingabe: int = 0) -> str:
 def _bildrate(info: dict[str, Any]) -> float:
     """Feste Rate, die jedes Bild trifft. Bei variabler ist „fps“ nur ein Mittelwert; „tbr“ trifft die kürzesten Abstände, ist aber
     manchmal unsinnig groß. Unter zehn Bildern je Sekunde zählt ein Vielfaches, sonst läge jeder Schnitt weit daneben."""
-    fps, tbr = info["fps"], info["tbr"]
+    fps, tbr = min(info["fps"], _MEISTE_BILDER), info["tbr"]
     rate = tbr if tbr and fps * 0.99 <= tbr <= max(60.0, fps) * 1.01 else max(60.0, fps)
     return rate * math.ceil(10 / rate)
 
 
-def _fuege(a: Auftrag, info: dict[str, Any], stuecke: list[tuple[float, float]]) -> tuple[list[str], dict[str, Any]]:
-    """(Eingaben, Angaben mit den Filtern davor) für mehrere Stücke, ein anderes Tempo, die Blende oder ein stehendes Bild am Rand. Bild und Ton bekommen ihre neue Zeit
-    unabhängig voneinander, jedes Stück fängt in beiden genau an derselben Stelle an."""
+def _fuege(a: Auftrag, info: dict[str, Any], stuecke: list[tuple[float, float]], pruefe: Callable[[], None] = lambda: None) -> tuple[list[str], dict[str, Any]]:
+    """(Eingaben, Angaben mit den Filtern davor) für mehrere Stücke, ein anderes Tempo, Eigenes je Stück, die Blende oder ein stehendes Bild am Rand.
+    Bild und Ton bekommen ihre neue Zeit unabhängig voneinander, jedes Stück fängt in beiden genau an derselben Stelle an.
+    `pruefe` wirft nach „Abbrechen“: In einer großen Datei ohne Verzeichnis dauert das Suchen vor jedem Stück lange."""
     gruppen, eingabe, bild, ton, nummer, ziel = _gruppen(stuecke), [], [], [], 0, 0.0
     zuletzt = 0.0
     mit_bild = a.format in VIDEO
+    eigen = [(a.tempo * tempo, laut, zoom) for tempo, laut, zoom in a.eigen or ((1, 100, None),) * len(stuecke)]
+    rate, zooms = _bildrate(info), []
+    fps = min(rate * max(tempo for tempo, _, _ in eigen), max(60.0, rate))
+    grob = _zaehlt_grob(info)
     for g, gruppe in enumerate(gruppen):
         ab, spaet = [], False
         # das erste Bild eines Stücks ist das, was dort schon zu sehen war, sonst stünde bis zum nächsten noch das vorige Stück
         for von, bis in gruppe:
+            pruefe()
             bildzeit = _sichtbar_seit(a.quelle, info, von) if mit_bild and von > 0 else von
             ab.append(bildzeit if bildzeit >= zuletzt else von)  # es steht schon seit dem vorigen Stück
             zuletzt = bis
             spaet = spaet or info["art"] == "video" and _beginnt_spaeter(a.quelle, info, von)
         null = 0.0 if spaet else max(0.0, ab[0] - _SPIEL)  # Vor dem ersten Bild springt FFmpeg erst zu ihm, und der Ton bis dahin fehlte
+        null = max(0.0, null - _vorlauf(eigen[nummer][0]))
+        if grob:  # aus demselben Grund wie in `_paketzeiten`, sonst fehlte das erste Bild
+            null = max(0.0, ab[0] - math.ceil((ab[0] - null) * info["tbn"]) / info["tbn"])
         null = _sprung(a.quelle, info, null) if mit_bild else null
-        eingabe += _ab(null) + ["-t", f"{gruppe[-1][1] - null:.6f}"] + _QUELLE + ["-i", f"file:{a.quelle}"]
+        mehr = _ATEMPO_KURZ if eigen[nummer + len(gruppe) - 1][0] != 1 else 0
+        eingabe += _ab(null) + ["-t", f"{gruppe[-1][1] + mehr - null:.6f}"] + _QUELLE + ["-i", f"file:{a.quelle}"]
         wann, zeit = [], []
         ton.append(_tonquelle(a, info, g) + (_plaetze(info["kanaele"]) + "," if info["namenlos"] else "")
                    + f"asplit={len(gruppe)}" + "".join(f"[s{nummer + i}]" for i in range(len(gruppe))))
         for i, (von, bis) in enumerate(gruppe):
-            von, bis, laenge = von - null, bis - null, bis - von
+            (tempo, laut, zoom), von, bis = eigen[nummer], von - null, bis - null
             erstes, danach = f"{max(0.0, ab[i] - null - _SPIEL):.6f}", f"{bis - _SPIEL:.6f}"
             wann.append(f"gte(t,{erstes})*lt(t,{danach})")
             # hinten offen: `setpts` rechnet auch das Ende des Stroms um, und danach richtet sich das letzte Bild
             drin = f"gte(T,{erstes})" + (f"*lt(T,{danach})" if i < len(gruppe) - 1 else "")
-            zeit.append(f"{drin}*(max(T,{von:.6f}){ziel - von:+.6f})")
-            ton.append(f"[s{nummer}]{_tonstueck(von, bis, nummer == 0, nummer == len(stuecke) - 1)}[t{nummer}]")
-            nummer, ziel = nummer + 1, ziel + laenge
-        bild.append(f"[{g}:{info['video_index']}]select='{'+'.join(wann)}',setpts='round(({'+'.join(zeit)})/{a.tempo:g}/TB)'")
-    dauer = ziel / a.tempo
-    neu = {**info, "eingaben": len(gruppen)}
-    rate = _bildrate(info)
+            zeit.append(f"{drin}*((max(T,{von:.6f})-{von:.6f})/{tempo:g}+{ziel:.6f})")
+            ton.append(f"[s{nummer}]{_tonstueck(von, bis, nummer == 0, nummer == len(stuecke) - 1, tempo, laut)}[t{nummer}]")
+            beginn, ziel, nummer = ziel, ziel + (bis - von) / tempo, nummer + 1
+            if zoom:  # in Bildern gezählt und gerundet wie `fps`, sonst zeigte an der Naht ein Bild noch den falschen Ausschnitt
+                zooms.append((*(math.floor(round(z, 6) * fps + 0.5) for z in (beginn, ziel)), zoom))
+        bild.append(f"[{g}:{info['video_index']}]select='{'+'.join(wann)}',{'settb=AVTB,' if grob or any(z for _, _, z in eigen) else ''}"
+                    f"setpts='round(({'+'.join(zeit)})/TB)'")
+    dauer = ziel
+    neu = {**info, "eingaben": len(gruppen), "zooms": zooms, "raffung": sum(bis - von for von, bis in stuecke) / dauer}
     # Immer eine feste Rate. Ohne `fps` rundet FFmpeg weiter auf die Bildrate der Quelle: Es lässt Bilder weg, oder jedes Stück bringt eins
     # zu viel mit, und das Bild hinkt dem Ton nach. Die Blende braucht auch dort Bilder, wo die Quelle nur ein stehendes hat. Und in FFmpeg 7.1
     # haben Bilder hinter `setpts` keine Dauer mehr: Das letzte wäre in einer MP4-Datei null Sekunden lang und nie zu sehen.
-    neu["fps"], neu["wechselnd"] = min(rate * a.tempo, max(60.0, rate)), False
+    neu["fps"], neu["wechselnd"] = fps, False
     # `interleave` meldet als Ende die Zeit des letzten Bildes, und eines von vor dem Anfang endet, wo es beginnt: `fps` ließe es weg
     bild[-1] += "," + verbinden.noch_ein_bild(neu["fps"])
     neu["vor_video"] = bild[0] + ","
@@ -549,8 +610,7 @@ def _fuege(a: Auftrag, info: dict[str, Any], stuecke: list[tuple[float, float]])
             + f"interleave=n={len(gruppen)},"
     # das letzte Bild steht bis zum genauen Ende; „pass“ rettet ein einziges aus einer Quelle ohne Bildrate
     neu["vor_video"] += f"fps={neu['fps']:g}:eof_action=pass,tpad=stop=-1:stop_mode=clone,trim=end={dauer - _SPIEL:.6f},"
-    neu["vor_ton"] = ";".join(ton) + ";" + "".join(f"[t{i}]" for i in range(nummer)) + f"concat=n={nummer}:v=0:a=1," \
-        + (f"atempo={a.tempo:g},adelay={_ATEMPO_FRUEH[a.tempo]}:all=1,apad=whole_dur={dauer:.6f},atrim=end={dauer:.6f}," if a.tempo != 1 else "")
+    neu["vor_ton"] = ";".join(ton) + ";" + "".join(f"[t{i}]" for i in range(nummer)) + f"concat=n={nummer}:v=0:a=1,"
     if mit_bild:
         neu["vor_video"] = _mitlesen(info, True, len(gruppen)) + neu["vor_video"]
     else:
@@ -595,6 +655,27 @@ def _mit_zeichen(info: dict[str, Any], eingabe: list[str]) -> tuple[list[str], d
                                              "vor_video": info["vor_video"] or f"[0:{info['video_index']}]"}
 
 
+@contextmanager
+def _mit_texten(a: Auftrag, info: dict[str, Any], eingabe: list[str]) -> Iterator[tuple[list[str], dict[str, Any]]]:
+    """(Eingaben, Angaben), mit denen `_bildfilter` die Texte einsetzt. Ihre Bilder liegen so lange in einem eigenen Ordner neben dem Ergebnis."""
+    if not a.texte:
+        yield eingabe, info
+        return
+    ordner = a.ordner / f".{uuid.uuid4().hex}.teil"
+    reste.in_arbeit.add(ordner.name)
+    try:
+        ordner.mkdir(mode=0o700)  # Die Texte gehen andere Konten nichts an, auch wenn der Clip-Ordner offen ist
+        for n, text in enumerate(a.texte):
+            (ordner / f"{n}.png").write_bytes(text.bild)
+            eingabe = eingabe + ebenen.eingabe(ordner / f"{n}.png")
+        yield eingabe, {**info, "texte": info["eingaben"], "eingaben": info["eingaben"] + len(a.texte),
+                        "vor_video": info["vor_video"] or f"[0:{info['video_index']}]"}
+    finally:
+        if ordner.exists():
+            _entferne_ordner(ordner)
+        reste.in_arbeit.discard(ordner.name)
+
+
 def _spur(info: dict[str, Any], art: str, teil: list[str]) -> list[str]:
     """Wählt die Spur „video“ oder „ton“ für die Ausgabe; vor den Filtern in `teil` stehen die der Stücke und des Tempos."""
     if art == "ton" and info["einzeln"]:
@@ -626,6 +707,14 @@ def _zuschnitt(a: Auftrag, info: dict[str, Any]) -> tuple[list[str], int, int]:
     return kette, gerade[0], gerade[1]
 
 
+def _vergroessert(zooms: list[tuple[int, int, tuple[float, float, float]]], breite: int, hoehe: int, fps: float) -> str:
+    """Filter für den Zoom je Stück: (erstes Bild, Bild danach, (x, y, Faktor)). Der Punkt x, y bleibt stehen wie bei `transform-origin` in der
+    Vorschau, das Maß bleibt. `zoompan` zählt die Bilder selbst und braucht deshalb eine feste Bildrate."""
+    faktor, x, y = ("+".join(f"{wert:g}*gte(in,{ab})*lt(in,{bis})" for ab, bis, wert in werte) for werte in (
+        [(ab, bis, z[2] - 1) for ab, bis, z in zooms], [(ab, bis, z[0]) for ab, bis, z in zooms], [(ab, bis, z[1]) for ab, bis, z in zooms]))
+    return f"zoompan=z='1+{faktor}':x='iw*(1-1/zoom)*({x})':y='ih*(1-1/zoom)*({y})':d=1:fps={fps:g}:s={breite}x{hoehe}"
+
+
 def _rahmen(a: Auftrag, teile: list[verbinden.Teil]) -> tuple[int, int]:
     """Bildmaß beim Zusammenfügen."""
     return verbinden.rahmen([(b, h, t.laenge) for t in teile for _, b, h in [_zuschnitt(a, t.info)]])
@@ -647,6 +736,9 @@ def _bildfilter(a: Auftrag, info: dict[str, Any], plan: Optional[_Plan] = None) 
     if info.get("bis") and info["bis"] > 1.5 / _bildrate(info):  # von noch weniger bliebe nichts
         kette.insert(0, f"trim=end={info['bis'] - _SPIEL:.6f}")
     sdr = [info["hdr"]] if info.get("hdr") else []  # erst nach dem Verkleinern, das Anpassen kostet je Bildpunkt viel
+    if info.get("zooms"):
+        kette += sdr + ["format=yuv420p", _vergroessert(info["zooms"], breite, hoehe, info["fps"])]  # mehr als 8 Bit kann `zoompan` nicht
+        sdr = []
     rate = plan and plan.fps or info["fps"]
     if plan:
         if plan.fps:
@@ -683,6 +775,8 @@ def _bildfilter(a: Auftrag, info: dict[str, Any], plan: Optional[_Plan] = None) 
         schwarz = max(0, math.ceil(dauer * rate - spiel))
         anzahl = max(1, min(schwarz, math.floor(weich * rate)))
         fade.append(f"fade=d={weich:.6f},fade=t=out:st={max(0, schwarz - anzahl) / rate:.6f}:d={anzahl / rate:.6f}")
+    if info.get("texte"):  # unter dem Wasserzeichen
+        kette[-1] += ebenen.filter_dazu(a.texte, info["texte"], breite, hoehe, a.format == "gif", "bt709" if info.get("hdr") else info["farbe"][1])
     if info.get("zeichen"):  # erst hier steht das Maß fest, und blenden soll es mit dem Bild
         kette[-1] += wasserzeichen.filter_dazu(info["zeichen"], breite, hoehe, a.format == "gif")
     return kette + fade
@@ -767,7 +861,7 @@ def _tonteil(a: Auftrag, info: dict[str, Any], rate: int = 0) -> list[str]:
         filter_ += ["aformat=sample_fmts=fltp", info["misch"]] if info["misch"] else ["aresample=internal_sample_fmt=fltp", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
     if a.lautstaerke != 100:
         filter_.append(f"volume={a.lautstaerke / 100}")
-    if a.lautstaerke > 100 or mischt:
+    if a.lautstaerke > 100 or mischt or any(laut > 100 for _, laut, _ in a.eigen):
         filter_.append("alimiter=limit=0.95:level=0")
     if a.format not in ("flac", "wav"):
         if rate and rate <= 48_000 and not info["mono"]:
@@ -815,7 +909,7 @@ def _karte_taugt(karte: str) -> bool:
         befehl = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=0.5",
                   "-vf", "format=yuv420p"] + _andere_karte(karte, 1, plan) + ["-f", "null", "-"]
         try:
-            lauf = subprocess.run(befehl, capture_output=True, timeout=15, stdin=subprocess.DEVNULL, creationflags=_flags())
+            lauf = probiere(befehl, 15, NEBENHER)
         except (OSError, subprocess.TimeoutExpired) as fehler:
             _log.info("%s geht nicht: %s", karte, fehler)
             return False
@@ -874,7 +968,7 @@ def _videoteil_begrenzt(a: Auftrag, info: dict[str, Any], plan: _Plan, karte: st
 
 
 def _kopierbar(a: Auftrag, info: dict[str, Any], geschnitten: bool) -> bool:
-    if geschnitten or a.ausschnitt != "original" or a.lautstaerke != 100 or a.stimmen or a.qualitaet == "klein" or a.wasserzeichen:
+    if geschnitten or a.ausschnitt != "original" or a.lautstaerke != 100 or a.stimmen or a.qualitaet == "klein" or a.wasserzeichen or a.texte:
         return False
     bild, ton = _KOPIE[a.format]
     if a.format in TON:
@@ -900,11 +994,17 @@ def _halte_fest(a: Auftrag) -> Path:
     lege_clipordner(a.ordner)
     teil = a.ordner / f".{uuid.uuid4().hex}.teil"
     try:
-        kette = _mitlesen(info, True) + f"[0:{info['video_index']}]" + ",".join(_zuschnitt(a, info)[0] + ([sdr] if sdr else []) + ["format=rgb24"])
-        befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"] + _ab(sprung) + _QUELLE + [
-            "-i", f"file:{a.quelle}"] + (["-ss", f"{ab - sprung:.6f}"] if sprung < ab else []) + [
-            "-filter_complex", kette + "[bild]", "-map", "[bild]", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", f"file:{teil}"]
-        lauf = subprocess.run(befehl, capture_output=True, timeout=60, creationflags=_flags())
+        zuschnitt, breite, hoehe = _zuschnitt(a, info)
+        if a.eigen and a.eigen[0][2]:  # derselbe Ausschnitt wie in `_vergroessert`
+            x, y, faktor = a.eigen[0][2]
+            zuschnitt.append(f"crop=iw/{faktor:g}:ih/{faktor:g}:(iw-ow)*{x:g}:(ih-oh)*{y:g},scale={breite}:{hoehe},setsar=1")
+        kette = _mitlesen(info, True) + f"[0:{info['video_index']}]" + ",".join(zuschnitt + ([sdr] if sdr else []) + ["format=rgb24"])
+        with _mit_texten(a, info, _ab(sprung) + _QUELLE + ["-i", f"file:{a.quelle}"]) as (eingabe, mit):
+            if a.texte:
+                kette += ebenen.filter_dazu(a.texte, mit["texte"], breite, hoehe, rgb=True, immer=True)
+            befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"] + eingabe + (["-ss", f"{ab - sprung:.6f}"] if sprung < ab else []) + [
+                "-filter_complex", kette + "[bild]", "-map", "[bild]", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", f"file:{teil}"]
+            lauf = subprocess.run(befehl, capture_output=True, timeout=60, creationflags=_flags())
         if lauf.returncode != 0 or not teil.exists() or teil.stat().st_size == 0:
             meldung = lauf.stderr.decode("utf-8", "replace").strip()
             _log.error("Standbild gescheitert: %s", meldung)
@@ -1309,7 +1409,8 @@ class Umwandler:
         if a.quellen:
             return self._verbinde(a)
         if (a.format not in VIDEO + TON or a.qualitaet not in QUALITAET or a.groesse not in GROESSE
-                or (a.groesse and a.format not in MIT_GROESSE) or a.tempo not in TEMPO or len(a.stuecke) > MEISTE_STUECKE or not 0 <= a.lage <= 1):
+                or (a.groesse and a.format not in MIT_GROESSE) or a.tempo not in TEMPO or len(a.stuecke) > MEISTE_STUECKE or not 0 <= a.lage <= 1
+                or (a.eigen and len(a.eigen) != max(1, len(a.stuecke))) or not all(eigen_geht(*e) for e in a.eigen)):
             raise _Scheitern(_SONST)
         try:
             with open(a.quelle, "rb"):
@@ -1342,7 +1443,10 @@ class Umwandler:
             a = replace(a, wasserzeichen=False)  # dann darf auch weiter nur kopiert werden
 
         dauer = info["dauer"]
-        stuecke = [(max(0.0, von), min(bis, dauer or bis)) for von, bis in a.stuecke if not dauer or von < dauer - _TOLERANZ]
+        drin = [not dauer or von < dauer - _TOLERANZ for von, _ in a.stuecke]
+        stuecke = [(max(0.0, von), min(bis, dauer or bis)) for von, bis in itertools.compress(a.stuecke, drin)]
+        if a.stuecke:
+            a = replace(a, eigen=tuple(itertools.compress(a.eigen, drin)))
         if a.stuecke and not stuecke:
             raise _Scheitern(_AUSSERHALB)
         anfang, ende = (max(0.0, a.anfang), a.ende) if not stuecke else (stuecke[0][0], stuecke[-1][1])
@@ -1350,6 +1454,10 @@ class Umwandler:
         laenge = (ende if ende is not None else dauer) - anfang
         if (dauer and anfang >= dauer) or (ende is not None and laenge <= 0):
             raise _Scheitern(_AUSSERHALB)
+        if a.texte:
+            bleibt = stuecke if len(stuecke) > 1 else [(anfang, anfang + laenge if laenge > 0 else math.inf)]
+            tempi = [a.tempo * e[0] for e in a.eigen] or [a.tempo] * len(bleibt)
+            a = replace(a, texte=ebenen.im_ergebnis(a.texte, [(von, bis, tempo) for (von, bis), tempo in zip(bleibt, tempi)]) if a.format in VIDEO else ())
         schnitt = _ab(anfang)
         if ende is not None:
             schnitt += ["-t", f"{laenge:.6f}"]
@@ -1371,12 +1479,13 @@ class Umwandler:
         if not steht and a.format in VIDEO and ende is None and laenge > 0 and len(stuecke) < 2 and _bild_endet_frueh(a.quelle, info):
             # Das letzte Bild bleibt bis zum Ende des Tons stehen. Nur eine bloße Kopie bleibt, wie die Quelle ist
             steht = not _kopierbar(a, info, geschnitten) or a.groesse > 0 and _quellgroesse(a, info) > _grenze(a)
-        if len(stuecke) > 1 or a.tempo != 1 or a.blende or steht:
+        # Texte brauchen die feste Bildrate daraus, sonst kämen und gingen sie in einem stehenden Bild erst mit dem nächsten
+        if len(stuecke) > 1 or a.tempo != 1 or a.blende or a.eigen or a.texte or steht:
             if laenge <= 0:
                 raise _Scheitern(_SONST)  # ohne Ende lässt sich nichts zusammenfügen
             stuecke = stuecke if len(stuecke) > 1 else [(anfang, anfang + laenge)]
-            eingabe, info = _fuege(a, info, stuecke)
-            laenge, geschnitten = sum(bis - von for von, bis in stuecke) / a.tempo, True
+            eingabe, info = _fuege(a, info, stuecke, self._pruefe_abbruch)
+            laenge, geschnitten = sum(bis - von for von, bis in stuecke) / info["raffung"], True
             self._pruefe_abbruch()
         elif ende is not None:
             # „-t“ zählt je Spur ab ihrem ersten Bild oder Ton. Beginnt sie erst nach dem Schnitt, käme sonst noch etwas von hinter dem Ende dazu
@@ -1392,10 +1501,11 @@ class Umwandler:
         reste.in_arbeit.add(teil.name)
         try:
             mache = self._begrenze if a.groesse else self._kodiere
-            try:
-                mache(a, info, eingabe, teil, laenge, geschnitten)
-            except _TonFehlt:
-                mache(a, {**info, "ton": False}, eingabe, teil, laenge, geschnitten)
+            with _mit_texten(a, info, eingabe) as (eingabe, info):
+                try:
+                    mache(a, info, eingabe, teil, laenge, geschnitten)
+                except _TonFehlt:
+                    mache(a, {**info, "ton": False}, eingabe, teil, laenge, geschnitten)
             self._pruefe_abbruch()
             if teil.stat().st_size == 0:
                 raise _Scheitern(_SONST)
@@ -1467,7 +1577,7 @@ class Umwandler:
                     raise
         if laenge <= 0:
             raise _Scheitern(_OHNE_LAENGE)
-        quellrate = quelle * 8 / info["dauer"] * a.tempo if info["dauer"] else math.inf
+        quellrate = quelle * 8 / info["dauer"] * info.get("raffung", 1) if info["dauer"] else math.inf
         _pruefe_laenge(a, laenge, quellrate)
         # Die Grafikkarte darf zweimal danebenliegen, danach übernimmt der Prozessor, der die Größe genauer trifft
         karte = self._karte(a)
@@ -1496,7 +1606,10 @@ class Umwandler:
             _log.info("%s mit %s wurde %d Byte groß, erlaubt sind %d", weg, plan, groesse, grenze)
             zuviel = groesse / grenze
             faktor *= max(0.8, 0.97 / zuviel)
-            if zuviel > 1.05 or nummer:  # am Anschlag hilft nur ein kleineres Bild; die Schätzung ist oft zu hoch, daher die Wurzel
+            # Knapp daneben, obwohl viel Platz ist: Die Karte trifft kurze Clips ungenau. Dann reicht weniger Bitrate, halb so viele Bilder wären schade
+            knapp = (not nummer or weg != wege[nummer - 1]) and zuviel <= 1.2 \
+                and plan.bild >= 2 * _bedarf(plan.breite, plan.hoehe, plan.fps or info["fps"] or 60.0, a.format)
+            if not knapp and (zuviel > 1.05 or nummer):  # am Anschlag hilft nur ein kleineres Bild; die Schätzung ist oft zu hoch, daher die Wurzel
                 hoechstens = plan.menge * 0.99 / math.sqrt(zuviel)
             von = bis
         raise _Scheitern(_zu_schwierig(a.groesse, a.mit_egal))
@@ -1601,8 +1714,7 @@ class Umwandler:
                 with self._bedingung:
                     self._prozess = None
                 if prozess.poll() is None:
-                    prozess.kill()
-                    prozess.wait()
+                    beende_hart(prozess)
                 for strom in (prozess.stdin, prozess.stdout):
                     if strom:
                         strom.close()

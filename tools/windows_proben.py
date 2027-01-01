@@ -62,6 +62,7 @@ QUALITAETSDAUER = 2
 QUALITAETSBILD = f"testsrc2=s=1920x1080:r=60:d={QUALITAETSDAUER}"
 VERGLEICH, ANLAUF = 4.0, 30  # Sekunden je Lauf beim Vergleich; so viele Bilder zählen am Anfang nicht, da läuft FFmpeg erst an
 RUNDEN, LECK_AB = 40, 15  # Windows selbst legt nebenher ein paar Objekte an
+PIEPTON = 1812  # Hertz, zwischen zwei Tönen der Tonleiter: So fällt er auch neben Musik auf
 LEISE = 8  # von 32767: Damit spielt für Windows etwas, zu hören ist es nicht
 BLICKE = 0.05  # Sekunden zwischen zwei Blicken in die Ordnerliste
 MESSZEIT = 4.0  # Sekunden je Stufe beim Messen der Rechenlast
@@ -1063,7 +1064,7 @@ class Mitschrift:
 
 
 def _piepton(laut: int = 6000, dauer: float = BLITZLAENGE) -> bytes:
-    werte = array.array("h", (int(laut * math.sin(2 * math.pi * 880 * i / 48000)) for i in range(int(48000 * dauer))))
+    werte = array.array("h", (int(laut * math.sin(2 * math.pi * PIEPTON * i / 48000)) for i in range(int(48000 * dauer))))
     ziel = io.BytesIO()
     with wave.open(ziel, "wb") as datei:
         datei.setnchannels(1)
@@ -1199,22 +1200,13 @@ def auswertung() -> None:
         return
     # davor kann auch ein heller Hintergrund wie ein Blitz aussehen
     blitze = [i / 60 for i in range(bildfolge.sichtbar(nummern)[0] + 1, len(flaeche)) if flaeche[i] > 128 >= flaeche[i - 1]]
-    schwelle, toene, stille = max(200, max(laut) // 4), [], 48000
-    for i, v in enumerate(laut):
-        if abs(v) > schwelle:
-            if stille > 24000:
-                toene.append(i / 48000)
-            stille = 0
-        else:
-            stille += 1
-    zeile(f"Blitze im Bild bei {[round(b, 3) for b in blitze]}, Töne bei {[round(t, 3) for t in toene]}, lautester Wert {max(laut)}")
-    abstand = [a for a in (t - min(blitze, key=lambda b: abs(b - t)) for t in toene if blitze) if abs(a) < 1]
-    if abstand:
-        mittel = statistics.mean(abstand) * 1000
-        punkt(GUT if abs(mittel) < 100 else AUFFAELLIG, "Ton gegen Bild",
-              f"im Mittel {mittel:+.0f} ms aus {len(abstand)} Tönen (plus: Ton zu spät; das Abspielen selbst braucht einige ms)")
+    zeile(f"Blitze im Bild bei {[round(b, 3) for b in blitze]}, lautester Wert {max(laut)}")
+    abstand = bildfolge.tonabstand(laut, blitze, PIEPTON, BLITZLAENGE)
+    if abstand is not None:
+        punkt(GUT if abs(abstand) < 0.1 else AUFFAELLIG, "Ton gegen Bild",
+              f"{abstand * 1000:+.0f} ms an {len(blitze)} Blitzen (plus: Ton zu spät; das Abspielen selbst braucht einige ms)")
     else:
-        punkt(AUFFAELLIG, "Ton gegen Bild", "Die Pieptöne sind nicht zu finden")
+        punkt(AUFFAELLIG, "Ton gegen Bild", "Die Pieptöne sind nicht sicher zu finden; vielleicht spielte nebenher etwas anderes")
 
 
 def fortsetzen() -> None:
@@ -1863,7 +1855,7 @@ def seite() -> None:
         sprache.stelle("en")
         f.neue_sprache()
         da = warte(8, lambda: "bereit" in spur)
-        werte = frage("[document.documentElement.lang, document.getElementById('e-titel').textContent]") if da else None
+        werte = frage("[document.documentElement.lang, document.querySelector('#seite-einstellungen h1').textContent]") if da else None
         punkt(GUT if werte == ["en", "Settings"] else FEHLER, "Sprachwechsel", "Englisch nach dem Neuladen" if werte == ["en", "Settings"]
               else "die Seite meldet sich danach nicht" if not da else f"Seite sagt {werte}")
     finally:

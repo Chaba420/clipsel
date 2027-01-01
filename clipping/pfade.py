@@ -11,6 +11,8 @@ ORDNERNAME = "clipsel"
 FRUEHER = "clippingtool"  # so hieß das Programm, bevor es einen Namen hatte
 _log = logging.getLogger(__name__)
 _WINDOWS = sys.platform == "win32"
+# Was in Dateinamen kein Unicode ist, wie `os.fsencode`: unter Linux einzelne Bytes, unter Windows halbe Emoji, die beim Kürzen übrig blieben
+HALBE_ZEICHEN = "surrogatepass" if _WINDOWS else "surrogateescape"
 _FEST = ("APPDATA", "AppData/Roaming") if _WINDOWS else ("XDG_CONFIG_HOME", ".config")  # wandert mit dem Konto
 _LOKAL = ("LOCALAPPDATA", "AppData/Local") if _WINDOWS else ("XDG_CACHE_HOME", ".cache")  # bleibt auf diesem Computer
 

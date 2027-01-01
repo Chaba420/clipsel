@@ -1,4 +1,4 @@
-[https://github.com/pnggroup/libpng.git, Stand ee7100989ae8, Datei LICENSE]
+[https://github.com/glennrp/libpng.git, Stand cd08bc1a156b, Datei LICENSE.md]
 
 COPYRIGHT NOTICE, DISCLAIMER, and LICENSE
 =========================================

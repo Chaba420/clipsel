@@ -116,6 +116,23 @@ class GeraetewahlTest(unittest.TestCase):
         g.hole(SPERRE + 1)
         self.assertEqual(welt.spur, ["eingebaut", "belegt"])
 
+    def test_seit_wann_keines_da_ist(self) -> None:
+        from clipping.windows.ton import MIKROFON, Geraetewahl
+
+        welt = Welt()
+        g = Geraetewahl(MIKROFON, "", welt.oeffne)
+        self.assertIsNone(g.fehlt_seit)
+        with self.assertLogs("clipping.windows.ton", "WARNING"):
+            for jetzt in (1.0, 1.5, 2.0, 3.0):  # dazwischen liegen Runden, in denen es gar nicht nachsieht
+                g.hole(jetzt)
+                self.assertEqual(g.fehlt_seit, 1.0)
+            welt.da.append("headset")
+            g.hole(4.0)
+            self.assertIsNone(g.fehlt_seit)
+            welt.da.clear()
+            g.hole(4.5)
+        self.assertEqual(g.fehlt_seit, 4.5)
+
     def test_unglaubwuerdige_stempel(self) -> None:
         from clipping.windows.ton import _glaubhaft
 
@@ -235,13 +252,14 @@ class TonTest(unittest.TestCase):
             self.assertFalse(any(t.is_alive() for t in quelle._threads))
             return ziel.read_bytes()
 
-    def test_nach_langem_schlaf_keine_stunden_an_stille(self) -> None:
-        from clipping.windows.ton import RAHMEN, RATE, Zeitachse
-        for auffuellen in (lambda z: z.stille_bis(28900.0), lambda z: z.paket(28900.0, bytes(480 * RAHMEN))):
-            z = Zeitachse(100.0)
-            self.assertLessEqual(len(auffuellen(z)), 61 * RATE * RAHMEN)
-            z.stille_bis(28901.0)  # danach geht es ohne neue Lücke weiter
-            self.assertAlmostEqual(z.position, 61 * RATE, delta=2)
+    def test_lange_luecke_stueckweise_und_ganz(self) -> None:
+        """Nie Stunden an Stille auf einmal, aber auch keine Sekunde zu wenig."""
+        from clipping.windows.ton import HAPPEN, RAHMEN, RATE, Zeitachse
+
+        z = Zeitachse(100.0)
+        while stille := z.stille_bis(28900.0):
+            self.assertLessEqual(len(stille), HAPPEN * RATE * RAHMEN)
+        self.assertEqual(z.position, 28800 * RATE)
 
     def test_ohne_geraet_kommt_stille_im_takt(self) -> None:
         from clipping.windows import ton
@@ -375,7 +393,7 @@ class TonTest(unittest.TestCase):
         spieler.wait(20)
         self.assertTrue(q.gehoert)
         werte = memoryview(daten).cast("h")
-        self.assertGreater(max(werte), 300)
+        self.assertGreater(max(werte), 200)  # die Spitze in ton.wav ist 290
 
     def _wav(self) -> str:
         t = tempfile.TemporaryDirectory()

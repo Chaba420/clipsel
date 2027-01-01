@@ -1,4 +1,4 @@
-[https://github.com/sekrit-twc/zimg.git, Stand 67e0603271c0, Datei COPYING]
+[https://github.com/sekrit-twc/zimg.git, Stand 61d7ab240bcb, Datei COPYING]
 
             DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
                     Version 2, December 2004

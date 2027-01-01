@@ -1,5 +1,7 @@
 """Sterne: überleben den Neustart und kaputte Dateien, und nichts davon wird je überschrieben."""
+import errno
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -122,6 +124,14 @@ class Ablage(unittest.TestCase):
         self.assertTrue(Sterne(self.datei).hat(A))
         s.speichere()  # holt das Umbenennen nach
         self.assertEqual([Sterne(self.datei).hat(m) for m in (A, C)], [False, True])
+
+    def test_laufwerk_ohne_fsync(self) -> None:
+        """Manche Netzlaufwerke und FUSE lehnen es ab. Dort muss das bloße Schreiben genügen."""
+        griff = "clipping.windows.win32.sichere_griff" if os.name == "nt" else "os.fsync"
+        with mock.patch("os.fsync", side_effect=OSError(errno.EINVAL, "kenne ich nicht")), \
+                mock.patch(griff, side_effect=OSError(errno.EINVAL, "kenne ich nicht", None, 1)):
+            self.assertTrue(Sterne(self.datei).setze(A, True))
+        self.assertTrue(Sterne(self.datei).hat(A))
 
     def test_ort(self) -> None:
         self.assertEqual(pfade.sterne().parent, pfade.einstellungsdatei().parent)

@@ -12,6 +12,31 @@ E = {"fps": 60, "aufloesung": "original", "ton": True, "mikrofon": True, "ton_la
 
 @unittest.skipUnless(sys.platform == "win32", "nur unter Windows")
 class StromTest(unittest.TestCase):
+    def geraet(self, klang, n: int = 480):
+        """Hört wie ein echtes alle paar Millisekunden etwas, je `n` Abtastwerte. `klang` nennt den Wert zu einem Zeitpunkt auf `ton.uhr`."""
+        import array
+
+        from clipping.windows import ton
+
+        class Geraet:
+            def __init__(self, art: int, wunsch: str = "") -> None:
+                self.bis = ton.uhr()
+
+            def ist_noch_richtig(self, art: int, wunsch: str) -> bool:
+                return True
+
+            def schliesse(self) -> None:
+                pass
+
+            def pakete(self) -> list:
+                liste = []
+                while self.bis + n / 48000 <= ton.uhr():
+                    laut = [klang(self.bis + i / 48000) for i in range(n)]
+                    liste.append((self.bis, array.array("h", [w for v in laut for w in (v, v)]).tobytes()))
+                    self.bis += n / 48000
+                return liste
+        return Geraet
+
     def flaeche(self, **werte):
         from clipping.windows.bildschirm import Windowsflaeche
 
@@ -50,6 +75,7 @@ class StromTest(unittest.TestCase):
         langsam = befehl("gdigrab", False, ton=("p1",))
         self.assertIn("-offset_x -2560 -offset_y 0 -video_size 2560x1440 -i desktop", langsam)
         self.assertIn("-filter_complex [1:a]asetpts=PTS+0.3/TB[ton] -map [ton]", langsam)
+        self.assertNotIn("thread_queue_size", ganz + langsam)  # als Angabe für eine Eingabe bricht FFmpeg 9.1 daran ab
         self.assertNotIn("-c:a", befehl("ddagrab", True, ton=()))
         self.assertIn("-map [ton] -map [computer] -map [mikrofon] -c:v", befehl("ddagrab", True))
         self.assertIn("[2:a]asetpts=PTS+0.3/TB,asplit=3", befehl("gdigrab", False))
@@ -68,6 +94,22 @@ class StromTest(unittest.TestCase):
                       befehl("ddagrab", True, kodierer="h264_qsv"))
         self.assertIn("scale_d3d11=width=1280:height=720:format=nv12:extra", befehl("ddagrab", True, {**E, "aufloesung": "720"}, kodierer="h264_qsv"))
         self.assertIn("hwdownload,format=bgra,setpts=", befehl("ddagrab", False, kodierer="h264_qsv"))
+
+    def test_farbangaben(self) -> None:
+        """Wo `ddagrab` und `gfxcapture` nicht direkt an den Encoder liefern, fehlen sie sonst ganz oder halb. Ob sie stimmen, prüft test_aufnahme.Farben."""
+        from clipping.windows.strom import Weg, bild_teile
+
+        def ende(quelle, kodierer, direkt=False, aufloesung="original"):
+            return bild_teile(Weg(quelle, kodierer, direkt), self.flaeche(), {**E, "aufloesung": aufloesung}, 0.0)[1].rpartition("/TB'")[2]
+        srgb = "color_primaries=bt709:color_trc=iec61966-2-1[bild]"
+        for quelle in ("ddagrab", "gfxcapture", "gdigrab"):
+            for aufloesung in ("original", "720"):
+                self.assertEqual(ende(quelle, "h264_nvenc", aufloesung=aufloesung), f",setparams={srgb}")
+                self.assertEqual(ende(quelle, "libx264", aufloesung=aufloesung), f",format=yuv420p,setparams=colorspace=bt470bg:{srgb}")
+                for kodierer in ("h264_amf", "h264_qsv"):
+                    self.assertEqual(ende(quelle, kodierer, aufloesung=aufloesung), "[bild]")
+        for kodierer in ("h264_nvenc", "h264_amf", "h264_qsv"):
+            self.assertEqual(ende("ddagrab", kodierer, True), "[bild]")
 
     def test_gfxcapture_verkleinert_selbst(self) -> None:
         from unittest import mock
@@ -170,8 +212,7 @@ class StromTest(unittest.TestCase):
             self.assertGreater(min(laengen), 2)
 
     def test_bild_und_ton_gleichauf(self) -> None:
-        """Mit dem FFmpeg, das beiliegt, und allem, was wirklich dazwischen liegt: Blitz und Ton kommen zugleich."""
-        import array
+        """Mit dem FFmpeg, das beiliegt, und allem, was wirklich dazwischen liegt: Blitz und Ton kommen zugleich, auch hinter dem Rauschfilter."""
         import functools
         import math
         import re
@@ -181,30 +222,23 @@ class StromTest(unittest.TestCase):
         from clipping.flaeche import Flaeche
         from clipping.windows import strom, ton
 
-        class Geraet:
-            """Hört wie ein echtes alle 10 ms etwas: erst Stille, ab dem Blitz einen Ton."""
-            def __init__(self, art: int, wunsch: str = "") -> None:
-                self.bis = ton.uhr()
+        def klang(zeit: float) -> int:
+            """Erst Stille, ab dem Blitz wie eine Stimme, sonst nähme ihn der Filter weg: Silben aus Obertönen mit wandernder Höhe."""
+            x = zeit - blitz_uhr
+            return tafel[int(x * 48000) % len(tafel)] if x >= 0 else 0
 
-            def ist_noch_richtig(self, art: int, wunsch: str) -> bool:
-                return True
-
-            def schliesse(self) -> None:
-                pass
-
-            def pakete(self) -> list:
-                liste = []
-                while self.bis + 0.01 <= ton.uhr():
-                    laut = [int(9000 * math.sin(i / 8)) if self.bis + i / 48000 >= blitz_uhr else 0 for i in range(480)]
-                    liste.append((self.bis, array.array("h", [w for v in laut for w in (v, v)]).tobytes()))
-                    self.bis += 0.01
-                return liste
-        for mikrofon in (False, True):
+        def welle(x: float) -> float:
+            f = 2 * math.pi * (140 * x + 6 * math.sin(2 * math.pi * 0.7 * x))
+            return math.sqrt(max(0.0, math.sin(2 * math.pi * 1.5 * x))) * sum(math.sin(k * f) / k for k in range(1, 16))
+        tafel = [int(8000 * welle(i / 48000)) for i in range(48000)]
+        Geraet = self.geraet(klang)
+        for mikrofon, rauschfilter in ((False, False), (True, False), (True, True)):
             blitz_um, blitz_uhr = time.time() + 4, ton.uhr() + 4
             s = strom.Strom(["-f", "lavfi", "-i", f"color=black:s=320x180:r=30,realtime,drawbox=c=white:t=fill:enable='gte(time(0),{blitz_um:.3f})'"])
-            with self.subTest(mikrofon=mikrofon), tempfile.TemporaryDirectory() as t, \
+            with self.subTest(mikrofon=mikrofon, rauschfilter=rauschfilter), tempfile.TemporaryDirectory() as t, \
                     mock.patch.object(strom, "Tonquelle", functools.partial(ton.Tonquelle, oeffne=Geraet)):
-                p = s.starte({**E, "fps": 30, "mikrofon": mikrofon}, Flaeche(0, 0, 320, 180), Path(t))
+                p = s.starte({**E, "fps": 30, "mikrofon": mikrofon, "rauschfilter": rauschfilter}, Flaeche(0, 0, 320, 180), Path(t))
+                self.assertEqual("arnndn" in " ".join(p.args), rauschfilter)
                 time.sleep(7)
                 s.stoppe(p)
                 ganz = Path(t) / "ganz.ts"
@@ -217,6 +251,55 @@ class StromTest(unittest.TestCase):
                 for spur in range(3 if mikrofon else 1):
                     laut = float(re.findall(r"silence_end: ([\d.]+)", lies("-map", f"0:a:{spur}", "-af", "silencedetect=n=-30dB:d=0.5"))[0])
                     self.assertLess(abs(laut - hell), 0.08, (laut, hell))
+
+    def test_rauschfilter_ueberlebt_jedes_ende(self) -> None:
+        """Bricht das Mikrofon ab, las der Filter fremden Speicher: In 28 von 30 Läufen endete FFmpeg dann mit einem Fehler, auch mitten im Lauf."""
+        import functools
+        import math
+        from unittest import mock
+
+        from clipping.flaeche import Flaeche
+        from clipping.windows import strom, ton
+
+        Geraet = self.geraet(lambda zeit: int(3000 * math.sin(zeit * 6000)), 441)  # so geht das letzte Häppchen fast nie auf
+        for computer in (False, True):
+            s = strom.Strom(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30,realtime"])
+            with self.subTest(computer=computer), tempfile.TemporaryDirectory() as t, \
+                    mock.patch.object(strom, "Tonquelle", functools.partial(ton.Tonquelle, oeffne=Geraet)):
+                p = s.starte({**E, "fps": 30, "ton": computer, "rauschfilter": True}, Flaeche(0, 0, 320, 180), Path(t))
+                self.assertIn("arnndn", " ".join(p.args))
+                time.sleep(2)
+                s._ton[-1]._ende.set()
+                time.sleep(2)
+                self.assertIsNone(p.poll())
+                s.stoppe(p)
+                self.assertEqual((p.returncode, (Path(t) / "ffmpeg.log").read_text("utf-8")), (0, ""))
+
+    def test_rauschfilter_nur_wenn_er_geht(self) -> None:
+        from unittest import mock
+
+        from clipping import aufnahme
+        from clipping.flaeche import Flaeche
+        from clipping.windows import strom
+
+        s = strom.Strom(["-f", "lavfi", "-i", "color"])
+
+        def ton(**werte) -> str:
+            """Der Teil des Befehls für den Ton."""
+            with mock.patch.object(strom, "Tonquelle"), mock.patch.object(strom, "_binde"), mock.patch.object(strom, "Meldungen"), \
+                    mock.patch.object(strom.subprocess, "Popen") as start:
+                s.starte({**E, **werte}, Flaeche(0, 0, 320, 180), Path("x"))
+            befehl = start.call_args.args[0]
+            return befehl[len(befehl) - 1 - befehl[::-1].index("-filter_complex") + 1]
+        with mock.patch.object(aufnahme, "rauschfilter_da", return_value=True) as da:
+            ohne = ton()
+            self.assertEqual(ton(rauschfilter=True, mikrofon=False), ton(mikrofon=False))
+            da.assert_not_called()
+            mit = ton(rauschfilter=True)
+            self.assertIn(f"[2:a]asetpts=PTS+0.3/TB,{aufnahme.rauschfilter()},asplit=3", mit)
+            self.assertEqual(mit.replace("," + aufnahme.rauschfilter(), ""), ohne)
+            da.return_value = False
+            self.assertEqual(ton(rauschfilter=True), ohne)
 
     def test_anderer_weg_nach_schnellem_ende(self) -> None:
         from unittest import mock
@@ -242,9 +325,12 @@ class StromTest(unittest.TestCase):
 
         from clipping.windows import strom
 
-        for code, meldung in ((1, "[ddagrab] AcquireNextFrame failed: 887a0026\nConversion failed!"), (0, "")):
+        for code, meldung in ((1, "[ddagrab] AcquireNextFrame failed: 887a0026\nConversion failed!"), (0, ""),
+                              (3752568763, "[Parsed_ddagrab_0 @ 0] Failed to enumerate DXGI output 0\n[fc#0 @ 0] Task finished with error code: -542398533"),
+                              (3752568763, "[Parsed_ddagrab_0 @ 0] Failed duplicating output\n[fc#0 @ 0] Task finished with error code: -542398533")):
             s = strom.Strom()
             s.kodierer = "h264_nvenc"
+            self.assertEqual(s.umgeschaltet(meldung), bool(meldung))
             with mock.patch.object(strom, "pruefe_weg", return_value=None) as probe:
                 s.weg = erster = s._waehle(E, self.flaeche())
                 for _ in range(strom.NACHSICHT):
@@ -308,6 +394,72 @@ class StromTest(unittest.TestCase):
         self.assertIs(s.hoerbar(E), E)  # `Tonquelle` liefert notfalls Stille
         self.assertFalse(s.ton_weg())
         self.assertEqual(s.gescheitert(5.0, 1, "Fehler"), "")
+
+    def test_fehlendes_mikrofon_wird_einmal_gemeldet(self) -> None:
+        """Mit gedachten Quellen: erst nach ein paar Sekunden, je Ausfall einmal, auch wenn FFmpeg dabei neu beginnt."""
+        from unittest import mock
+
+        from clipping.windows import strom, ton
+
+        def quelle(art: int, fehlt: float, gehoert: bool = False):
+            return mock.Mock(art=art, fehlt=mock.Mock(return_value=fehlt), gehoert=gehoert)
+        s, lang = strom.Strom(["-f", "lavfi", "-i", "color"]), strom.AUSFALL_NACH
+        self.assertEqual(s.neuer_ausfall(), "")
+        s._ton = [quelle(ton.COMPUTER, 99.0)]  # ohne Lautsprecher ist Stille das Richtige
+        self.assertEqual(s.neuer_ausfall(), "")
+        meldungen = []
+        for fehlt, gehoert in ((0.0, False), (lang - 1, False), (lang, False), (lang + 1, False), (0.0, False), (lang, False),  # ab hier neues FFmpeg
+                               (0.0, True), (lang - 1, True), (lang, True), (lang + 1, True)):  # kam wieder, fehlt noch einmal
+            s._ton = [quelle(ton.COMPUTER, 0.0), quelle(ton.MIKROFON, fehlt, gehoert)]
+            meldungen.append(s.neuer_ausfall())
+        self.assertEqual([bool(m) for m in meldungen], [False, False, True, False, False, False, False, False, True, False])
+        self.assertIn("Mikrofon", meldungen[2])
+        with mock.patch.object(strom, "Tonquelle", side_effect=OSError("keine Pipe")), self.assertRaises(OSError):
+            s.starte({**E, "ton": True, "mikrofon": False}, strom.Windowsflaeche(0, 0, 640, 360), Path("."))
+        s._ton = [quelle(ton.MIKROFON, lang)]  # aus und wieder an: Das ist eine neue Frage
+        self.assertTrue(s.neuer_ausfall())
+
+    def test_tonquelle_nennt_den_ausfall(self) -> None:
+        """Mit einem Gerät, das es nicht gibt, bis zum fertigen Satz."""
+        from unittest import mock
+
+        from clipping.windows import strom, ton
+        from clipping.windows.win32 import ComFehler
+
+        da = []
+
+        class Geraet:
+            def ist_noch_richtig(self, *_: object) -> bool:
+                return True
+
+            def pakete(self) -> list:
+                return [(ton.uhr(), bytes(480 * ton.RAHMEN))]
+
+            def schliesse(self) -> None:
+                pass
+
+        def oeffne(_art: int, _wunsch: str):
+            if not da:
+                raise ComFehler("GetDefaultAudioEndpoint: 0x80070490")
+            return Geraet()
+
+        def warte(bedingung):
+            ende = time.monotonic() + 10
+            while not (wert := bedingung()) and time.monotonic() < ende:
+                time.sleep(0.05)
+            return wert
+        s = strom.Strom(["-f", "lavfi", "-i", "color"])
+        with mock.patch.object(strom, "AUSFALL_NACH", 0.5), self.assertLogs("clipping.windows.ton", "WARNING"):
+            s._ton = [ton.Tonquelle(ton.MIKROFON, ton.uhr(), oeffne=oeffne)]
+            try:
+                self.assertTrue(warte(s.neuer_ausfall))
+                self.assertEqual(s.neuer_ausfall(), "")
+                da.append(True)
+                self.assertTrue(warte(lambda: s._ton[0].gehoert and not s._ton[0].fehlt()))
+                self.assertEqual(s.neuer_ausfall(), "")
+                self.assertFalse(s._ausfall_gemeldet)
+            finally:
+                s._beende_ton()
 
     def test_computeruhr_langsam_nachgestellt(self) -> None:
         """`gdigrab` zählt nach ihr, der Ton nach einer anderen: Er folgt ihr, sonst läge er für den Rest des Laufs daneben."""

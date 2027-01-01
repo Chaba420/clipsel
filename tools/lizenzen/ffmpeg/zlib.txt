@@ -1,8 +1,8 @@
-[https://github.com/madler/zlib.git, Stand 51b7f2abdade, Datei LICENSE]
+[https://github.com/madler/zlib.git, Stand 3a4e51569cbd, Datei LICENSE]
 
 Copyright notice:
 
- (C) 1995-2022 Jean-loup Gailly and Mark Adler
+ (C) 1995-2026 Jean-loup Gailly and Mark Adler
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages

@@ -5,8 +5,8 @@ so ist nie etwas auf dem Bildschirm, und WebKit lädt trotzdem Videos (in einem 
 """
 import json
 import os
-import signal
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile

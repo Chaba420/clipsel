@@ -9,11 +9,12 @@ import os
 import shutil
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from . import VERSION, info, pfade, speicherplatz, sprache, tastennamen, update, verwalten
+from .aufnahme import rauschfilter_da
 from .bibliothek import Bibliothek, zaehlt
 from .einstellungen import Einstellungen
 from .gemeinsam import kopiert_zu_gross
@@ -26,11 +27,12 @@ from .sprache import Satz, t
 from .system import Bildschirm, Pegelmesser, merke_vorn, mikrofone
 from .tonrechnen import balken
 from .umwandler import Umwandler
+from .welle import Tonwelle
 from .werkbank import Gelesen, Werkbank, lies_alle
 
 TASTEN = ("taste_clip", "taste_aufnahme", "taste_bild", "taste_clip2")  # bei doppelter Belegung behält die vordere ihre Taste
 AUFNAHMEFELDER = {"laenge", "laenge2", "taste_clip2", "quelle", "bereich", "aufloesung", "fps", "qualitaet", "ton", "mikrofon", "ordner",
-                  "ton_laut", "mikrofon_laut", "mikrofon_geraet"}
+                  "ton_laut", "mikrofon_laut", "mikrofon_geraet", "rauschfilter"}
 TAKT = 1.0  # Sekunden zwischen zwei Zwischenständen, solange noch Clips gelesen werden
 HAEPPCHEN = 0.3  # so lange darf ein Schritt den Arbeiter höchstens belegen, dann kommt ein neuer Clip dran
 VIELE = 20  # ab so vielen Clips dauert der Papierkorb spürbar, dann gibt es vorher eine Meldung
@@ -71,6 +73,7 @@ class Ablauf:
     _update: Optional[dict[str, Any]] = None  # die letzte Suche nach Updates; bleibt über ein Neuladen der Seite
     _am_clipfenster = False  # wird gerade ein Klick im kleinen Fenster erledigt?
     konflikte: dict[str, Optional[str]] = {}  # je Taste None oder ein Satz; wird immer als Ganzes ersetzt
+    tonwelle = Tonwelle()
     _bildwunsch: list[Path] = []  # sichtbare Clips ohne Vorschaubild; wird immer als Ganzes ersetzt
 
     def __init__(self) -> None:
@@ -203,9 +206,8 @@ class Ablauf:
         else:
             self.arbeiter.submit(self._lade, lauf, ordner)
 
-    def lade_nach_dem_zeigen(self) -> None:
-        """Wer das Fenster wieder öffnet, kann inzwischen im Dateimanager aufgeräumt haben. Fehlt das Laufwerk, bleibt alles stehen:
-        Die Seite vergäße sonst jeden Schnitt."""
+    def lade_wenn_da(self) -> None:
+        """Liest die Liste neu. Fehlt das Laufwerk, bleibt alles stehen: Die Seite vergäße sonst jeden Schnitt."""
         ordner = self.einstellungen.ordner()
         gesehen = self.einstellungen.laufwerk(ordner)
 
@@ -252,6 +254,21 @@ class Ablauf:
         self._bildwunsch = [p for p in pfade if zaehlt(p)]
         if self._bildwunsch and not self.endet:
             self.bildner.submit(arbeit)
+
+    def mache_welle(self, pfad: Path) -> None:
+        """Die Tonwelle für die Zeitleiste im Editor, in einem eigenen Thread. Nur der zuletzt geöffnete Clip zählt."""
+        def arbeit() -> None:
+            if not (zaehlt(pfad) and self.werkbank.ist_clip(pfad)):  # erst hier, das Laufwerk kann hängen
+                return
+            if self.bibliothek.lies(pfad, mit_rate=True):  # aus einer früheren Fassung fehlt die Bildrate
+                self.im_hauptthread(self.lade_clips)
+            angaben = self.bibliothek.angaben(pfad)
+            werte = [] if angaben is None or not angaben[2] else self.tonwelle.rechne(nummer, pfad, angaben[0])
+            if werte is not None and not self.endet:
+                self.im_hauptthread(self.fenster.sende, {"typ": "welle", "pfad": str(pfad), "werte": werte})
+        nummer = self.tonwelle.brich_ab(warte=False)
+        if not self.endet:
+            threading.Thread(target=arbeit, name="tonwelle", daemon=True).start()
 
     def belege_tasten(self) -> None:
         self.konflikte = self.tasten.belege({n: self.einstellungen[n] for n in TASTEN if self.einstellungen[n]})  # leer: nicht belegt
@@ -368,12 +385,11 @@ class Ablauf:
             self.melde(warnung)
 
     def clip_aktion(self, aktion: str, clip: dict[str, Any]) -> None:
-        if aktion == "ansehen":
+        if aktion in ("ansehen", "bearbeiten"):
             self.fenster.zeige()  # zuerst zeigen, sonst spielt der Ton in einem versteckten Fenster
-            self.fenster.sende({"typ": "oeffne", "pfad": clip["pfad"]})
-        elif aktion == "bearbeiten":
-            self.fenster.zeige()
-            self.fenster.sende({"typ": "bearbeite", "pfad": clip["pfad"]})
+            if speicherplatz.antwortet(self.einstellungen.ordner(), GEDULD) and self.ist_weg(Path(clip["pfad"])):
+                return  # die Seite wartete sonst für immer auf ihn
+            self.fenster.sende({"typ": "oeffne" if aktion == "ansehen" else "bearbeite", "pfad": clip["pfad"]})
         elif aktion == "umwandeln":
             self.fenster.zeige()
             self.fenster.sende({"typ": "gehe", "seite": "umwandeln"})
@@ -446,6 +462,7 @@ class Ablauf:
     def zeige_einstellungen(self, offen: bool) -> None:
         def arbeit() -> None:
             self.im_hauptthread(self.fenster.sende, {"typ": "stand", "mikrofone": mikrofone()})
+            self.im_hauptthread(self.fenster.sende, {"typ": "stand", "rauschfilter": rauschfilter_da()})  # erst danach zeigt die Seite den Schalter
         self.einstellungen_offen = offen
         if offen:
             self.versuche_tasten()
@@ -491,7 +508,7 @@ class Ablauf:
                 self.klein.umbenannt(pfad, neu)
             self.fenster.sende({"typ": "umbenannt", "pfad": str(pfad), "clip": clip})
             self.toast(text)
-            self.lade_clips()
+            self.lade_wenn_da()
 
         def arbeit() -> None:
             try:
@@ -521,8 +538,13 @@ class Ablauf:
             else:
                 self.im_hauptthread(self.fenster.sende, {"typ": "stern", "pfad": str(pfad), "an": an})
                 return
-            self.im_hauptthread(self.toast, t(self.warum_weg(pfad) or satz))
-            self.im_hauptthread(self.lade_clips)  # die Seite zeigt den Stern schon, hier kommt der wahre Stand
+            grund = self.warum_weg(pfad)
+            self.im_hauptthread(self.toast, t(grund or satz))
+            # die Seite zeigt den Stern schon, hier kommt der wahre Stand
+            if grund is NICHT_ERREICHBAR:
+                self.im_hauptthread(self.fenster.sende, {"typ": "stern", "pfad": str(gemeint), "an": not an})
+            else:
+                self.im_hauptthread(self.lade_clips)
         if not self.endet:
             self.arbeiter.submit(arbeit)  # derselbe Thread wie die Liste: sonst käme eine mit dem alten Stern hinterher
 
@@ -536,7 +558,7 @@ class Ablauf:
                 self.werkbank.geloescht(pfad)
                 self.klein.geloescht(pfad)
             self.toast(verwalten.bilanz([p.stem for p in weg], endgueltig, geblieben))
-            self.lade_clips()
+            self.lade_wenn_da()
 
         def arbeit() -> None:
             weg, endgueltig = [], 0
@@ -579,6 +601,8 @@ class Ablauf:
             if typ == "umbenennen":  # darauf wartet die Seite
                 self.fenster.sende({"typ": "umbenannt", "pfad": daten["pfad"], "clip": None})
             return
+        if typ in ("umbenennen", "loeschen", "loeschen_mehrere"):
+            self.tonwelle.brich_ab()  # Windows sperrt die Datei, solange FFmpeg sie liest
         if typ == "bereit":
             self.tasten.pausiere(False)  # die vorige Seite kann mitten in der Eingabe einer Taste abgestürzt sein
             self.sende_stand("einstellungen", "tasten", "monitore", "autostart", "menue")
@@ -590,13 +614,12 @@ class Ablauf:
             self.werkbank.sende_verbund()
             self.klein.sende()
             self.zeige_einstellungen(False)
-            if update.MOEGLICH:  # erst damit zeigt die Seite die Zeile
-                self.fenster.sende({"typ": "stand", "update": self._update or {"zustand": "bereit", "version": None}})
+            self.fenster.sende({"typ": "stand", "update": self._update or {"zustand": "bereit", "version": None}})
             if self._frage:
                 self._sende_frage()
             self.lade_clips()
         elif typ == "gezeigt":  # das sagt das Fenster selbst, nie die Seite
-            self.lade_nach_dem_zeigen()
+            self.lade_wenn_da()  # wer das Fenster wieder öffnet, kann inzwischen im Dateimanager aufgeräumt haben
         elif typ == "clip":
             self.motor.clip(time.monotonic())
         elif typ == "bild":
@@ -635,7 +658,7 @@ class Ablauf:
         elif typ == "update_suchen":
             self.suche_update()
         elif typ == "update_seite":
-            if update.MOEGLICH and not update.oeffne_seite():
+            if not update.oeffne_seite():
                 self.toast(t("Die Download-Seite ließ sich nicht öffnen."))
         elif typ == "ordner_oeffnen":
             self.oeffne_ordner()
@@ -672,6 +695,8 @@ class Ablauf:
             self.nimm_dateien([str(p) for p in einmalig(daten["pfade"]) if self.werkbank.ist_clip(p)])
         elif typ == "vorschau":
             self.mache_bilder(einmalig(daten["pfade"]))
+        elif typ == "welle":
+            self.mache_welle(Path(daten["pfad"]))
         elif typ == "schneiden":
             self.werkbank.schneide(daten)
         elif typ == "zusammenfuegen":
@@ -703,7 +728,7 @@ class Ablauf:
 
     def suche_update(self) -> None:
         """Nur auf den Klick in den Einstellungen: Anders geht Clipsel nie ins Netz."""
-        if not update.MOEGLICH or self._update and self._update["zustand"] == "sucht":
+        if self._update and self._update["zustand"] == "sucht":
             return
 
         def melde(zustand: str, version: Optional[str] = None) -> None:
@@ -871,7 +896,8 @@ class Ablauf:
     def _sende_frage(self) -> None:
         self.fenster.sende({"typ": "stand", "beenden": self._frage})
 
-    def beende(self) -> None:
+    def beende(self, zuletzt: Optional[Callable[[], None]] = None) -> None:
+        """`zuletzt` läuft, wenn nichts mehr schreibt, in einem eigenen Thread und ruft am Ende selbst `verlasse` im Hauptthread."""
         if self.endet:
             return
         self._zeige_frage(None)
@@ -879,12 +905,18 @@ class Ablauf:
         self.platz.beende()
         self.stelle_pegelmesser()
         self.tasten.beende()
-        self.toast(t("Programm wird beendet …"))
+        self.toast(t("Clipsel wird beendet …"))
 
         def schluss() -> None:
             self.motor.beende()  # zuerst, kann dauern: eine laufende Aufnahme wird noch gespeichert
             self.beende_umwandler()
+            self.tonwelle.brich_ab()
+            if zuletzt:  # sonst legte die Bibliothek noch an, was gleich gelöscht wird
+                wait([a.submit(int) for a in (self.arbeiter, self.bildner)], UMWANDLER_ENDET)
             self.arbeiter.shutdown(wait=False, cancel_futures=True)
             self.bildner.shutdown(wait=False, cancel_futures=True)
-            self.im_hauptthread(self.verlasse)
+            if zuletzt:
+                zuletzt()
+            else:
+                self.im_hauptthread(self.verlasse)
         threading.Thread(target=schluss, name="schluss").start()

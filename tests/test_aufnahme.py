@@ -3,14 +3,16 @@ import errno
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from clipping import aufnahme
+from clipping import aufnahme, prozess, umwandler
 from clipping.flaeche import Flaeche
 from clipping.einstellungen import VORGABEN
 
@@ -480,6 +482,20 @@ class Befehl(unittest.TestCase):
             for i in stellen:
                 self.assertEqual((befehl[i + 1], befehl[befehl.index("-i", i) - 3]), ("0", "pulse"))
 
+    def test_warteschlange_nur_wo_ffmpeg_sie_annimmt(self) -> None:
+        """FFmpeg 9.1 bricht an ihr vor einer Eingabe ab, und unter Linux nähme Clipsel gar nichts mehr auf."""
+        e, flaeche = {**VORGABEN, "ton": True, "mikrofon": True}, Flaeche(0, 0, 320, 180)
+        for geht, anzahl in ((True, 3), (False, 0)):
+            self.assertEqual(aufnahme.puffer_befehl(e, flaeche, Path("/x"), False, warteschlange=geht).count("-thread_queue_size"), anzahl)
+        alt, neu = b"from the demuxer", b"per stream on the muxer"
+        for hilfe, geht in ((b"-re\n-thread_queue_size  set the maximum number of queued packets " + alt + b"\n", True),
+                            (b"-re\r\n-thread_queue_size  set the maximum number of queued packets " + neu + b"\r\n", False), (b"", True)):
+            with mock.patch.object(aufnahme, "_hilfe", return_value=hilfe):
+                self.assertEqual(aufnahme.warteschlange_da(), geht)
+        lauf = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-thread_queue_size", "64", "-f", "lavfi", "-i", "color=d=0.1", "-f", "null", "-"],
+                              capture_output=True, timeout=20, stdin=subprocess.DEVNULL)
+        self.assertEqual(lauf.returncode == 0, aufnahme.warteschlange_da())  # das FFmpeg, das hier wirklich liegt
+
     def test_qualitaet(self) -> None:
         self.assertEqual(" ".join(aufnahme.kodieren("h264_nvenc", 60)),  # die Vorgabe bleibt, wie sie immer war
                          "-c:v h264_nvenc -preset p4 -rc vbr -cq 23 -b:v 0 -maxrate 50M -bufsize 100M -g 60 -bf 0 -fps_mode cfr -r 60")
@@ -512,6 +528,42 @@ class Befehl(unittest.TestCase):
         self.assertEqual(filter_und_quellen(ton_laut=50)[0], "[1:a]asetpts=PTS+0.3/TB,volume=0.5,alimiter=level=0:limit=1[ton]")
         self.assertIn("amix=inputs=2:normalize=0:weights=1 2,alimiter=level=0:limit=1[ton]", filter_und_quellen(mikrofon=True, mikrofon_laut=200)[0])
 
+    def test_rauschfilter_nur_fuer_das_mikrofon(self) -> None:
+        def filter_(**werte: Any) -> str:
+            befehl = aufnahme.puffer_befehl({**VORGABEN, "rauschfilter": True, **werte}, Flaeche(0, 0, 320, 180), Path("/x"), False)
+            return befehl[befehl.index("-filter_complex") + 1]
+        rein = aufnahme.rauschfilter()
+        with mock.patch.object(aufnahme, "rauschfilter_da", return_value=True) as da:
+            self.assertEqual(filter_(), "[1:a]asetpts=PTS+0.3/TB[ton]")  # kein Mikrofon: niemand fragt nach dem Filter
+            da.assert_not_called()
+            self.assertEqual(filter_(ton=False, mikrofon=True, mikrofon_laut=50), f"[1:a]asetpts=PTS+0.3/TB,{rein},volume=0.5,alimiter=level=0:limit=1[ton]")
+            beide = filter_(mikrofon=True)
+            self.assertEqual(beide.count("arnndn"), 1)
+            self.assertIn(f"[2:a]asetpts=PTS+0.3/TB,{aufnahme.GLEICHLAUF},{rein},asplit=3", beide)
+            self.assertEqual(filter_(mikrofon=True, rauschfilter=False), beide.replace(f",{rein}", ""))
+            da.return_value = False  # dann lieber mit Rauschen als gar nicht
+            self.assertEqual(filter_(mikrofon=True), beide.replace(f",{rein}", ""))
+
+    def test_rauschfilter_fehlt_oder_liegt_an_schwierigem_ort(self) -> None:
+        if not aufnahme.rauschfilter_da():
+            self.skipTest("FFmpeg ohne arnndn")
+        with tempfile.TemporaryDirectory() as t:
+            ordner = Path(t) / ("a b,[c];'d' ü Ł%1" if sys.platform == "win32" else "a b:c,'d'[e];f\\g\"h=%1 ü")
+            ordner.mkdir()
+            modell = ordner / "m.rnnn"
+            shutil.copyfile(aufnahme.MODELL, modell)
+            with mock.patch.object(aufnahme, "MODELL", modell):
+                self.assertTrue(aufnahme.rauschfilter_da())
+                befehl = [*aufnahme.tonteil(0, [100], rein=aufnahme.rauschfilter()), "-f", "null", "-"]  # derselbe Pfad auch hier
+                subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "anullsrc=d=0.1", *befehl], check=True, timeout=20)
+                with self.assertLogs(aufnahme._log, "WARNING"):
+                    modell.write_text("kein Modell")
+                    self.assertFalse(aufnahme.rauschfilter_da())
+                    modell.unlink()
+                    self.assertFalse(aufnahme.rauschfilter_da())
+                    with mock.patch.dict(os.environ, PATH=t):
+                        self.assertFalse(aufnahme.rauschfilter_da())
+
     def test_filter_begrenzt(self) -> None:
         """Zwei laute Töne: FFmpeg versteht die Kette, und das Ergebnis bleibt unter der Grenze, ohne platt zu sein."""
         ton = ["-f", "lavfi", "-i", "sine=f=300:d=1:r=48000,volume=16dB,aformat=channel_layouts=stereo"]
@@ -521,6 +573,93 @@ class Befehl(unittest.TestCase):
         self.assertLessEqual(max(werte), 1.001)
         self.assertGreater(max(werte), 0.9)
         self.assertLess(sum(w > 0.99 for w in werte) / len(werte), 0.15)  # abgeschnitten wäre es fast die Hälfte
+
+
+class Farben(unittest.TestCase):
+    """Sagt die Aufnahme, wie ihre Farben gerechnet sind, und stimmt das auch? Ohne Angabe raten Browser falsch."""
+    ORANGE = (255, 90, 77)
+
+    def setUp(self) -> None:
+        self._t = tempfile.TemporaryDirectory()
+        self.t = Path(self._t.name)
+        self.addCleanup(self._t.cleanup)
+
+    def nimm_auf(self, name: str, nvenc: bool = False, angaben: bool = True, **werte: Any) -> list[Path]:
+        """Der echte Befehl, nur kommt das Bild nicht vom Bildschirm. Wie bei x11grab ist es RGB ohne jede Angabe."""
+        (self.t / name).mkdir()
+        bild = ["-f", "lavfi", "-i", "color=0x{:02x}{:02x}{:02x}:s=1280x720:r=30:d=2,format=bgr0".format(*self.ORANGE)]
+        befehl = aufnahme.puffer_befehl({**VORGABEN, "ton": False, "fps": 30, **werte}, Flaeche(0, 0, 1920, 1080), self.t / name, nvenc, bild)
+        if not angaben:  # so nahm Clipsel bis 0.15 auf
+            i = befehl.index("-vf")
+            del befehl[i:i + 2]
+        subprocess.run(befehl, check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+        return aufnahme.stuecke(self.t / name)
+
+    def yuv(self, pfad: Path, zeit: float = 0.5) -> tuple[int, ...]:
+        """Die Werte, wie sie in der Datei stehen, ohne jede Umrechnung."""
+        roh = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(pfad), "-ss", str(zeit), "-frames:v", "1", "-vf", "crop=2:2", "-f", "rawvideo", "-"],
+                             check=True, capture_output=True, timeout=30).stdout
+        return roh[0], roh[4], roh[5]
+
+    def pruefe(self, pfad: Path) -> None:
+        text = umwandler._frage(["-i", str(pfad)])
+        self.assertRegex(text, r"yuv420p\(tv, bt470bg/bt709/iec61966-2-1[,)]")
+        for ist, soll in zip(self.yuv(pfad), (134, 98, 201)):  # dieses Orange nach BT.601; nach BT.709 wären es 123, 106 und 201
+            self.assertAlmostEqual(ist, soll, delta=2)
+
+    def test_angaben_passen_zur_rechnung(self) -> None:
+        for nvenc in (False, True):
+            if nvenc and not aufnahme.nvenc_da():
+                continue
+            for aufloesung in ("original", "720"):
+                with self.subTest(nvenc=nvenc, aufloesung=aufloesung):
+                    teile = self.nimm_auf(f"{nvenc}{aufloesung}", nvenc, aufloesung=aufloesung)
+                    self.pruefe(teile[0])
+                    self.pruefe(aufnahme.zusammenfuegen(teile, self.t / "ziel", "Clip"))
+
+    def test_mit_einer_alten_aufnahme_in_einer_datei(self) -> None:
+        """Davor oder dahinter Stücke ohne Angaben, zusammengeklebt ohne neu zu kodieren: Jedes Bild bleibt, wie es war."""
+        alt, neu = self.nimm_auf("alt", angaben=False), self.nimm_auf("neu")
+        self.assertNotIn("bt470bg", umwandler._frage(["-i", str(alt[0])]))
+        for name, teile in (("altneu", [*alt, *neu]), ("neualt", [*neu, *alt])):
+            with self.subTest(name):
+                pfad = aufnahme.zusammenfuegen(teile, self.t / "ziel", name, naehte=[2])
+                bilder = subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-i", str(pfad), "-f", "framemd5", "-"], check=True,
+                                        capture_output=True, text=True, timeout=30).stdout.splitlines()
+                self.assertGreaterEqual(len([z for z in bilder if z[:1] != "#"]), 118)
+                for zeit in (0.5, 3.5):
+                    self.assertEqual(self.yuv(pfad, zeit), self.yuv(neu[0]))
+
+
+class Proben(unittest.TestCase):
+    def test_haengende_probe_haelt_niemanden_auf(self) -> None:
+        """Hängt FFmpeg im Grafiktreiber, endet es nach dem Abbrechen nicht gleich und hält seine Ausgabe offen. Hier tut das ein Enkel."""
+        enkel = "import time; time.sleep(8)"
+        kind = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {enkel!r}]); time.sleep(8)"
+        beginn = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            prozess.probiere([sys.executable, "-c", kind], 1.5)
+        self.assertLess(time.monotonic() - beginn, 6)
+
+        class Haenger(subprocess.Popen):
+            kill = mock.Mock()  # auch das System beendet es erst später
+
+            def wait(self, timeout=None):
+                if timeout is None:
+                    raise AssertionError("wartet ohne Grenze")
+                raise subprocess.TimeoutExpired("ffmpeg", timeout)
+        haengt: list[Any] = []
+        with mock.patch.object(prozess.subprocess, "Popen", Haenger), mock.patch.object(prozess, "_unbeendbar", haengt), \
+                self.assertLogs(prozess._log, "ERROR"), self.assertRaises(subprocess.TimeoutExpired):
+            prozess.probiere([sys.executable, "-c", ""], 0.1)
+        Haenger.kill.assert_called_once_with()
+        subprocess.Popen.wait(haengt[0], 20)
+
+    def test_meldungen_und_code(self) -> None:
+        lauf = prozess.probiere([sys.executable, "-c", "import sys; print('nichts'); sys.stderr.write('kein Treiber'); sys.exit(3)"], 20)
+        self.assertEqual((lauf.returncode, lauf.stderr), (3, b"kein Treiber"))
+        with self.assertRaises(OSError):
+            prozess.probiere(["gibt-es-nicht-clipsel"], 1)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,6 @@
 """Die Auswertung der Bildfolge im Selbsttest: Sie muss das Prüffeld sicher erkennen und sagen, woran ein Stocken liegt."""
+import math
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -9,6 +11,35 @@ import windows_bildfolge as b  # noqa: E402
 
 def malen(nummern) -> b.Malen:
     return b.Malen([(n + 0.5) / 60 for n in nummern])
+
+
+class Tonabstand(unittest.TestCase):
+    BLITZE = (1.5, 4.0, 6.5)
+
+    def ton(self, versatz, laut=3000, nebenher=0):
+        """Acht Sekunden mit Pieptönen `versatz` nach den Blitzen; `nebenher` spielt eine laute Melodie mit Rauschen."""
+        zufall = random.Random(5)
+        toene = [zufall.choice((440, 660, 880, 1318.5, 1760, 1864.7)) for _ in range(40)]
+        werte = []
+        for i in range(8 * 48000):
+            t = i / 48000
+            v = nebenher * (math.sin(2 * math.pi * toene[int(t * 5)] * t) + zufall.uniform(-0.5, 0.5)) if nebenher else 0.0
+            if versatz is not None and any(0 <= t - b - versatz < 0.15 for b in self.BLITZE):
+                v += laut * math.sin(2 * math.pi * 1812 * t)
+            werte.append(int(v))
+        return werte
+
+    def test_findet_den_abstand(self) -> None:
+        for versatz, nebenher in ((0.015, 0), (-0.131, 0), (0.05, 9000)):
+            with self.subTest(versatz=versatz, nebenher=nebenher):
+                gefunden = b.tonabstand(self.ton(versatz, nebenher=nebenher), self.BLITZE, 1812, 0.15)
+                self.assertIsNotNone(gefunden)
+                self.assertAlmostEqual(gefunden, versatz, delta=0.006)
+
+    def test_raet_nicht(self) -> None:
+        self.assertIsNone(b.tonabstand(self.ton(None, nebenher=9000), self.BLITZE, 1812, 0.15))  # nur die Melodie
+        self.assertIsNone(b.tonabstand([0] * 8 * 48000, self.BLITZE, 1812, 0.15))
+        self.assertIsNone(b.tonabstand(self.ton(0.0), self.BLITZE[:1], 1812, 0.15))  # ein Blitz allein beweist nichts
 
 
 class Bildfolge(unittest.TestCase):

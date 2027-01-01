@@ -16,6 +16,7 @@ from typing import Any, Callable, Optional
 
 from . import verwalten
 from .einstellungen import Einstellungen
+from .pfade import HALBE_ZEICHEN
 from .reste import EIGENE
 from .sprache import Satz, t
 from .umwandler import GROESSE, Auftrag, Umwandler
@@ -31,7 +32,7 @@ _log = logging.getLogger(__name__)
 
 
 def _pruefsumme(text: str, laenge: int) -> str:
-    return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:laenge]
+    return hashlib.sha256(text.encode("utf-8", HALBE_ZEICHEN)).hexdigest()[:laenge]
 
 
 def _marke(s: os.stat_result, mb: int, zeichen: bool) -> str:

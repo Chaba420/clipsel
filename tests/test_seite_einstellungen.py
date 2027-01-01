@@ -56,6 +56,73 @@ class Seite(unittest.TestCase):
             b.sende(typ="stand", autostart=False, menue=None)
             self.assertEqual(b.js(stand)[::2], [False, "Mit Windows starten"])
 
+    def test_deinstallieren(self) -> None:
+        """Nur installiert; das Fenster stellt und schließt Python, und ohne Klick auf „Deinstallieren“ geschieht nichts."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            b = Browser(t)
+            self.addCleanup(b.schliesse)
+            b.sende(typ="stand", einstellungen=dict(VORGABEN), paket=True, update={"zustand": "bereit", "version": None})
+            b.js("App.gehe('einstellungen'); window.K = document.getElementById('e-weg'); window.F = () => document.querySelector('dialog.weg[open]');"
+                 "window.D = (satz) => [...F().querySelectorAll('button')].find((k) => k.textContent === satz)")
+            self.assertFalse(b.js("K.getClientRects().length > 0"))
+            b.sende(typ="stand", deinstallieren={"zustand": "bereit"})
+            self.assertTrue(b.js("K.getClientRects().length > 0"))
+            self.assertTrue(b.js("K.closest('.row') === [...K.closest('section').querySelectorAll('.row')].pop()"))  # ganz unten bei „Programm“
+            b.js("gehoert.length = 0; K.focus(); K.click()")
+            self.assertEqual(b.js("[gehoert, Boolean(F())]"), [[{"typ": "deinstallieren"}], False])
+
+            frage = {"zustand": "frage", "unfertig": [], "saetze": []}
+            b.sende(typ="stand", deinstallieren=frage)
+            self.assertEqual(b.js("[F().querySelector('input').checked, document.activeElement.textContent, F().textContent.includes('nicht fertig')]"),
+                             [False, "Abbrechen", False])
+            b.js("F().querySelector('input').click()")
+            b.sende(typ="stand", deinstallieren={**frage, "unfertig": ["<b>a</b> entsteht"], "saetze": ["Deine Aufnahme endet."]})
+            self.assertEqual(b.js("['nicht fertig', '<b>a</b> entsteht', 'Deine Aufnahme endet.'].map((s) => F().textContent.includes(s))"), [True] * 3)
+            self.assertTrue(b.js("F().querySelector('input').checked"))  # der Haken übersteht das
+            b.js("gehoert.length = 0; F().dispatchEvent(new Event('cancel', { cancelable: true })); D('Abbrechen').click()")
+            self.assertEqual(b.js("gehoert"), [{"typ": "deinstallieren_nicht"}] * 2)
+            b.sende(typ="stand", deinstallieren={"zustand": "bereit"})
+            self.assertEqual(b.js("[Boolean(F()), document.activeElement === K]"), [False, True])
+
+            b.sende(typ="stand", deinstallieren=frage)
+            b.js("gehoert.length = 0; D('Deinstallieren').click()")
+            self.assertEqual(b.js("gehoert"), [{"typ": "deinstallieren_doch", "einstellungen": False}])  # beim nächsten Mal wieder ohne
+            b.js("F().querySelector('input').click(); gehoert.length = 0; D('Deinstallieren').click()")
+            self.assertEqual(b.js("gehoert"), [{"typ": "deinstallieren_doch", "einstellungen": True}])
+            b.sende(typ="stand", deinstallieren={"zustand": "laeuft"})  # jetzt fragt das System; abbrechen lässt es sich nur dort
+            b.js("gehoert.length = 0; F().dispatchEvent(new Event('cancel', { cancelable: true }))")
+            self.assertEqual(b.js("[gehoert, F().querySelectorAll('button').length]"), [[], 0])
+            b.sende(typ="stand", deinstallieren={"zustand": "fehler", "text": "Das ging nicht.", "befehl": "sudo apt remove clipsel"})
+            self.assertEqual(b.js("F().querySelector('code').textContent"), "sudo apt remove clipsel")
+            b.js("D('Schließen').click()")
+            self.assertEqual(b.js("gehoert"), [{"typ": "deinstallieren_nicht"}])
+            b.groesse(640, 480)
+            b.sende(typ="stand", deinstallieren={**frage, "unfertig": ["x" * 90] * 4, "saetze": ["y " * 120]})
+            self.assertEqual(b.js("(() => { const r = F().getBoundingClientRect(); D('Deinstallieren').scrollIntoView();"
+                                  " const k = D('Deinstallieren').getBoundingClientRect();"
+                                  " return [r.top >= 0 && r.bottom <= 480 && r.left >= 0 && r.right <= 640, F().scrollWidth <= F().clientWidth, k.bottom <= 480]; })()"),
+                             [True] * 3)
+
+    def test_deinstallieren_unter_windows(self) -> None:
+        """Dort bleibt alles liegen, und gefragt wird danach noch einmal: kein Haken, kein Passwort, kein Terminal."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            b = Browser(t)
+            self.addCleanup(b.schliesse)
+            b.sende(typ="stand", einstellungen=dict(VORGABEN), deinstallieren={"zustand": "bereit"})
+            b.js("App.gehe('einstellungen'); window.F = () => document.querySelector('dialog.weg[open]');"
+                 "window.D = (satz) => [...F().querySelectorAll('button')].find((k) => k.textContent === satz)")
+            b.sende(typ="stand", deinstallieren={"zustand": "frage", "unfertig": [], "saetze": ["Deine Aufnahme endet."], "setup": True})
+            self.assertEqual(b.js("[...F().querySelectorAll('#weg-was > *')].map((e) => e.textContent)"), [
+                "Deine Clips bleiben, wo sie sind. Einstellungen, Sterne und Zwischendaten bleiben auch.", "Deine Aufnahme endet.",
+                "Danach öffnet sich das Deinstallationsprogramm. Brichst du dort ab, läuft Clipsel einfach weiter."])
+            self.assertEqual(b.js("document.activeElement.textContent"), "Abbrechen")
+            b.js("gehoert.length = 0; D('Deinstallieren').click()")
+            self.assertEqual(b.js("gehoert"), [{"typ": "deinstallieren_doch", "einstellungen": False}])
+            b.sende(typ="stand", deinstallieren={"zustand": "bereit"})
+            self.assertFalse(b.js("Boolean(F())"))
+            b.sende(typ="stand", deinstallieren={"zustand": "fehler", "text": "Das ging nicht."})
+            self.assertEqual(b.js("[F().querySelector('#weg-was').textContent, Boolean(F().querySelector('code'))]"), ["Das ging nicht.", False])
+
     def test_belegte_taste_fuehrt_zur_eingabe(self) -> None:
         """Ein Klick auf den Hinweis über den Clips, dann gleich die neue Taste."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
@@ -209,7 +276,7 @@ class Seite(unittest.TestCase):
                  "window.M = document.getElementById('e-update-meldung')")
             b.sende(typ="stand", einstellungen=dict(VORGABEN), info={"version": "1.2.3", "bereit": True})
             b.js("App.gehe('einstellungen')")
-            # ohne Auskunft von Python, wie unter Windows: nichts davon ist zu sehen
+            # ohne Auskunft von Python: nichts davon ist zu sehen
             sichtbar = "[S, L, M, document.getElementById('e-update-satz')].map((k) => k.getClientRects().length > 0)"
             self.assertEqual(b.js(sichtbar), [False, False, False, False])
             b.sende(typ="stand", update={"zustand": "bereit", "version": None})
@@ -226,6 +293,8 @@ class Seite(unittest.TestCase):
                                   ("stumm", "GitHub antwortet gerade nicht. Versuche es später noch einmal.")):
                 b.sende(typ="stand", update={"zustand": zustand, "version": None})
                 self.assertEqual(b.js(stand), ["Nach Updates suchen", False, satz, False])
+            b.sende(typ="stand", update={"zustand": "woanders", "version": "1.3.0"})
+            self.assertEqual(b.js(stand), ["Nach Updates suchen", False, "Version 1.3.0 gibt es noch nicht für Windows.", False])
             self.assertEqual(b.js("document.activeElement.id"), "e-update")  # der gesperrte Knopf hatte ihn verloren
             b.sende(typ="stand", update={"zustand": "neu", "version": "1.3.0"})
             self.assertEqual(b.js(stand), ["Nach Updates suchen", False, "Version 1.3.0 ist da.", True])
@@ -315,6 +384,28 @@ class Seite(unittest.TestCase):
             lade_neu()
             self.assertEqual(b.js(offen), "false")
 
+    def test_stoergeraeusche(self) -> None:
+        """Nur mit Mikrofon. Kann FFmpeg es nicht, steht das da."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            b = Browser(t)
+            self.addCleanup(b.schliesse)
+            zustand = {"puffer": "laeuft", "text": "", "gefuellt": 9, "aufnahme_seit": 5, "stockt": False}
+            b.sende(typ="stand", einstellungen={**VORGABEN, "mikrofon": True}, zustand=zustand)
+            b.js("App.gehe('einstellungen'); window.S = document.getElementById('e-rauschfilter');"
+                 "window.zeigt = () => [S.offsetHeight > 0, S.getAttribute('aria-checked'), document.getElementById(S.getAttribute('aria-describedby')).innerText];"
+                 "window.danach = () => [...document.querySelectorAll('#seite-einstellungen [role=status]')].map((p) => p.innerText).join()")
+            self.assertEqual(b.js("zeigt()[0]"), False)  # Python hat noch nicht nachgesehen
+            self.assertNotIn("Störgeräusche", b.js("danach()"))
+            b.sende(typ="stand", rauschfilter=True)
+            self.assertEqual(b.js("zeigt()"), [True, "false", "Lüfter, Rauschen und Tastatur werden leiser, deine Stimme bleibt."])
+            self.assertIn("Störgeräusche", b.js("danach()"))
+            b.js("gehoert.length = 0; S.click()")
+            self.assertEqual(b.js("gehoert"), [{"typ": "setze", "name": "rauschfilter", "wert": True}])
+            b.sende(typ="stand", einstellungen={**VORGABEN, "mikrofon": True, "rauschfilter": True}, rauschfilter=False)
+            self.assertEqual(b.js("zeigt()"), [True, "true", "Das geht auf diesem Computer gerade nicht. Dein Mikrofon wird unverändert aufgenommen."])
+            b.sende(typ="stand", einstellungen={**VORGABEN, "rauschfilter": True})
+            self.assertEqual(b.js("zeigt()[0]"), False)
+
     def test_mikrofon_und_lautstaerke(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             b = Browser(t)
@@ -354,6 +445,12 @@ class Seite(unittest.TestCase):
             b.js(f"{regler}.dispatchEvent(new Event('change')); {regler}.dispatchEvent(new Event('change'))")
             time.sleep(0.7)
             self.assertEqual(b.js("gehoert"), [{"typ": "setze", "name": "mikrofon_laut", "wert": 150}])
+
+            # Gleich wieder angefasst und dort losgelassen, wo er eben stand: Der Browser meldet dann kein `change` mehr
+            b.js(f"gehoert.length = 0; for (const [w, art] of [[170, 'input'], [170, 'change'], [190, 'input'], [170, 'input'], [170, 'pointerup']])"
+                 f" {{ {regler}.value = w; {regler}.dispatchEvent(new Event(art)); }}")
+            time.sleep(0.7)
+            self.assertEqual(b.js("gehoert"), [{"typ": "setze", "name": "mikrofon_laut", "wert": 170}])
 
             b.sende(typ="pegel", wert=40)
             self.assertEqual(b.js("document.querySelector('[role=meter]').getAttribute('aria-valuenow')"), "40")

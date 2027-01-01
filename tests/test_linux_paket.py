@@ -77,6 +77,13 @@ class Paket(unittest.TestCase):
     def test_texte(self) -> None:
         doku = self.baum / "usr/share/doc/clipsel"
         self.assertIn("/usr/share/common-licenses/GPL-3", (doku / "copyright").read_text("utf-8"))
+        urheber = (doku / "copyright").read_text("utf-8")
+        self.assertIn("Files: usr/share/clipsel/clipping/rauschfilter.rnnn\nCopyright: 2017, Mozilla\n", urheber)
+        self.assertNotRegex(urheber.split("License: BSD-3-clause\n")[-1], r"(?m)^(?! )(?!$)|^ *$\n")  # jede Zeile eingerückt, leere mit Punkt
+        lizenz = (WURZEL / "tools/lizenzen/RNNoise.txt").read_text("ascii")
+        self.assertEqual(" ".join(urheber.split("License: BSD-3-clause\n")[-1].replace("\n .\n", "\n").split()),
+                         " ".join(lizenz.split("\n\n", 1)[1].split()))
+        self.assertIn(lizenz, (self.baum / "usr/share/clipsel/clipping/rauschfilter.rnnn").read_text("ascii"))  # reist auch mit dem Modell mit
         changelog = gzip.decompress((doku / "changelog.gz").read_bytes()).decode("utf-8")
         self.assertTrue(changelog.startswith(f"clipsel ({VERSION}) unstable; urgency=medium\n\n"), changelog[:200])
         if shutil.which("dpkg-parsechangelog"):

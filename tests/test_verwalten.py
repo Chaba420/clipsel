@@ -738,6 +738,19 @@ class VonAussenGeloescht(unittest.TestCase):
         self.p.ablage.lege.assert_not_called()
         self.p.werkbank._arbeiter.starte.assert_not_called()
 
+    def test_aus_dem_kleinen_fenster(self) -> None:
+        """Es zeigt einen neuen Clip noch, wenn der längst gelöscht ist. Der Editor bliebe bei „Clip wird geladen …“ stehen."""
+        for aktion, typ in (("ansehen", "oeffne"), ("bearbeiten", "bearbeite")):
+            self.p.gesendet.clear()
+            self.p.clip_aktion(aktion, {"pfad": str(self.clip)})
+            self.assertEqual(self.p.gesendet, [{"typ": typ, "pfad": str(self.clip)}])
+        self.clip.unlink()
+        for aktion in ("ansehen", "bearbeiten"):
+            self.p.gesendet.clear()
+            self.p.clip_aktion(aktion, {"pfad": str(self.clip)})
+            self.pruefe()
+            self.assertFalse([n for n in self.p.gesendet if n["typ"] in ("oeffne", "bearbeite")])
+
     def test_nur_das_laufwerk_fehlt(self) -> None:
         self.clip.unlink()
         with mock.patch.object(speicherplatz, "fehlt", return_value=True):
@@ -746,8 +759,15 @@ class VonAussenGeloescht(unittest.TestCase):
                     self.schicke(typ)
                     self.pumpe()
                     self.assertEqual(self.p.toasts(), [LAUFWERK])
-                    # beim Stern kommt die Liste trotzdem: Die Seite zeigt ihn schon
-                    self.assertEqual(bool([n for n in self.p.gesendet if "clips" in n]), typ == "stern")
+                    self.assertEqual([n for n in self.p.gesendet if "clips" in n], [])  # eine leere Liste nähme der Seite jeden Schnitt
+                    # die Seite zeigt den Stern schon
+                    self.assertEqual([n for n in self.p.gesendet if n["typ"] == "stern"],
+                                     [{"typ": "stern", "pfad": str(self.clip), "an": False}] if typ == "stern" else [])
+            self.p.gesendet.clear()
+            self.p.nachricht("loeschen_mehrere", {"pfade": [str(self.clip), str(self.ordner / "b.mp4")]})
+            self.pumpe()
+            self.assertIn(LAUFWERK, self.p.toasts()[0])
+            self.assertEqual([n for n in self.p.gesendet if "clips" in n], [])
 
     def verschwindet_vorher(self, objekt: Any, name: str) -> Any:
         """Die Datei ist beim Klick noch da und erst weg, wenn `objekt.name` drankommt."""

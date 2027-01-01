@@ -8,13 +8,14 @@ _SEITE = "lädt test_seite_bearbeiten, und das braucht fcntl"
 # Was dort nicht läuft, mit Grund. Nur hier eintragen.
 NICHT_UNTER_WINDOWS = {
     "test_bildschirm": "braucht Xlib",
+    "test_deinstallieren": "prüft den Weg über apt, für Windows gibt es test_windows_deinstallieren",
     "test_hauptfenster": "braucht GTK und WebKitGTK",
     "test_linux_paket": "baut das .deb mit dpkg-deb",
     "test_linux_start": "prüft die Einträge und das Terminal unter Linux",
     "test_strom": "alle Klassen sind nur für Linux",
     "test_system": "braucht Xlib und GTK",
     "test_tasten": "braucht Xlib",
-    **{f"test_seite_{n}": _SEITE for n in ("bearbeiten", "gestaltung", "klein", "kopf", "ordnung", "schrift", "sprache", "verbinden", "verwalten", "ziehen")},
+    **{f"test_seite_{n}": _SEITE for n in ("aufbau", "bearbeiten", "ebenen", "gestaltung", "klein", "kopf", "ordnung", "schrift", "sprache", "stueck", "verbinden", "verwalten", "zeitleiste", "ziehen")},
 }
 
 

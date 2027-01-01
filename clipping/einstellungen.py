@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from . import pfade, tastennamen
+from .aufnahme import sichere
 from .sprache import SPRACHEN, Satz
 
 VORGABEN: dict[str, Any] = {
@@ -29,6 +30,7 @@ VORGABEN: dict[str, Any] = {
     "mikrofon": False,
     "ton_laut": 100,  # Prozent
     "mikrofon_laut": 100,
+    "rauschfilter": False,  # Störgeräusche im Mikrofon unterdrücken
     "mikrofon_geraet": "",  # Kennung des Systems, leer: Standardgerät
     "fenster_zeigen": True,
     "kopieren": True,
@@ -108,7 +110,8 @@ def _lies_text(datei: Path) -> str:
         try:
             return datei.read_text("utf-8-sig")
         except PermissionError as fehler:
-            if getattr(fehler, "winerror", None) not in (32, 33) or time.monotonic() >= ende:  # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+            # 32 und 33 heißen belegt; beim Öffnen nennt Python unter Windows aber gar keine Nummer, auch wenn die Datei belegt ist
+            if getattr(fehler, "winerror", 0) not in (None, 32, 33) or not datei.is_file() or time.monotonic() >= ende:
                 raise
         time.sleep(0.05)
 
@@ -172,6 +175,7 @@ class Einstellungen:
         try:
             self.datei.parent.mkdir(parents=True, exist_ok=True)
             teil.write_text(json.dumps({**self._fremd, **self.werte}, ensure_ascii=False, indent=2), "utf-8")
+            sichere(teil)  # sonst kann nach einem Stromausfall eine leere Datei dastehen
             os.replace(teil, self.datei)
         except OSError:
             self.hinweis = NICHT_GESPEICHERT

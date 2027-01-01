@@ -121,8 +121,12 @@ class Bearbeiten(unittest.TestCase):
     def warte(self, ausdruck: str) -> None:
         ende = time.monotonic() + 10
         while time.monotonic() < ende:
-            if self.js(ausdruck) is True:
-                return
+            try:
+                if self.js(ausdruck) is True:
+                    return
+            except RuntimeError as e:  # die Seite lädt gerade neu
+                if "navigated" not in str(e):
+                    raise
             time.sleep(0.03)
         self.fail(ausdruck)
 
@@ -221,16 +225,21 @@ class Bearbeiten(unittest.TestCase):
         self.addCleanup(datei.unlink)
         return {**self.clip, "pfad": str(datei), "name": name, "adresse": datei.as_uri()}
 
-    def sichtbar(self, text: str) -> bool:
-        return self.js(f"knopf({json.dumps(text)}).offsetParent !== null")
+    def frei(self, text: str) -> bool:
+        """Zu sehen ist der Knopf immer, gesperrt nur, wenn er nichts bewirken würde."""
+        return self.js(f"knopf({json.dumps(text)}).offsetParent !== null && !knopf({json.dumps(text)}).disabled")
+
+    def reiter(self, name: str) -> None:
+        self.js(f"$('#reiter-{name}').click()")
 
     def stelle_regler(self, waehler: str, wert: float) -> None:
         self.js(f"{{ const r = $({json.dumps(waehler)}); r.value = {wert}; r.dispatchEvent(new Event('input')); }}")
 
     def test_seitenwechsel_behaelt_den_schnitt(self) -> None:
         self.bei(2)
-        self.klick("Hier teilen")
-        self.klick("Stück entfernen")
+        self.klick("Teilen")
+        self.klick("Entfernen")
+        self.bei(1)
         self.klick("2×")
         self.bei(2.5)
         vorher = self.schnitt()
@@ -299,22 +308,37 @@ class Bearbeiten(unittest.TestCase):
         self.js(f"App.bearbeite({json.dumps(self.pfad)})")
         self.assertEqual(self.js("document.querySelector('#seite-bearbeiten .griff.ende').getAttribute('aria-valuenow')"), "4")
 
+    def test_offener_schnitt_uebersteht_einen_absturz(self) -> None:
+        """Dann lädt Clipsel die Seite neu, ohne dass sie den offenen Schnitt noch ablegen konnte."""
+        gemerkt = "(JSON.parse(sessionStorage.getItem('schnitte') || '[]')[0] || [0, {}])[1].wahl"
+        self.js("regler(1, 4)")
+        self.warte(f"(({gemerkt}) || {{}}).ende === 40")
+        self.klick("Rückgängig")
+        self.warte(f"{gemerkt}.ende === 60 && {gemerkt}.spaeter.length > 0")
+        self.klick("Wiederholen")
+        self.warte(f"{gemerkt}.ende === 40")
+        self.js("location.reload()")
+        self.warte("!window.$ && document.readyState === 'complete' && window.__gesendet.length > 0")
+        self.sende(clips=[self.clip], schnitt=None)
+        self.js(f"App.bearbeite({json.dumps(self.pfad)})")
+        self.assertEqual(self.js("Editor.wahl().ende"), 40)
+
     def test_andere_laenge_verwirft_den_schnitt(self) -> None:
         self.js("regler(1, 4)")
         self.js("App.gehe('clips')")
         self.sende(clips=[{**self.clip, "dauer": 3.0}])
         self.js(f"App.bearbeite({json.dumps(self.pfad)})")
         self.assertEqual(self.schnitt()["ende"], 3)
-        self.assertFalse(self.sichtbar("Rückgängig"))
+        self.assertFalse(self.frei("Rückgängig"))
 
     def test_rueckgaengig_nimmt_alles_zurueck(self) -> None:
         self.sende(clips=[{**self.clip, "einzeln": True}])
         self.verlasse_und_oeffne()
         anfang = self.schnitt()
-        self.assertFalse(self.sichtbar("Rückgängig"))
+        self.assertFalse(self.frei("Rückgängig"))
         self.klick("Original")  # ohne Wirkung: kein Schritt
         self.klick("MP4")
-        self.assertFalse(self.sichtbar("Rückgängig"))
+        self.assertFalse(self.frei("Rückgängig"))
         computer, mikrofon = ".lautschild.einzeln input", ".lautschild.einzeln + .einzeln input"
         schritte = [lambda: self.js("regler(0, 1)"), lambda: self.js("regler(1, 5)"), lambda: self.klick("Quadrat"),
                     lambda: self.stelle_regler(".lage input", 20), lambda: self.klick("2×"), lambda: self.js("$('.schalter').click()"),
@@ -328,7 +352,7 @@ class Bearbeiten(unittest.TestCase):
         for erwartet in reversed(staende[:-1]):
             self.klick("Rückgängig")
             self.assertEqual(self.schnitt(), erwartet)
-        self.assertFalse(self.sichtbar("Rückgängig"))
+        self.assertFalse(self.frei("Rückgängig"))
 
     def test_reglerzug_ist_ein_schritt(self) -> None:
         for wert in (0.5, 1, 1.5):  # schnell hintereinander, wie gehaltene Pfeiltasten
@@ -339,9 +363,9 @@ class Bearbeiten(unittest.TestCase):
         self.assertEqual(self.schnitt()["anfang"], 1.5)
         self.klick("Rückgängig")
         self.assertEqual(self.schnitt()["anfang"], 0)
-        self.assertFalse(self.sichtbar("Rückgängig"))
+        self.assertFalse(self.frei("Rückgängig"))
         self.js("regler(0, 1); regler(0, 0)")  # hin und zurück: nichts geschehen
-        self.assertFalse(self.sichtbar("Rückgängig"))
+        self.assertFalse(self.frei("Rückgängig"))
         x, y, breite = self.kante(0)
         self.zug("mousePressed", x, y)
         self.zug("mouseMoved", x + breite * 0.3, y)
@@ -351,7 +375,7 @@ class Bearbeiten(unittest.TestCase):
         self.assertGreater(self.schnitt()["anfang"], 3)
         self.klick("Rückgängig")
         self.assertEqual(self.schnitt()["anfang"], 0)
-        self.assertFalse(self.sichtbar("Rückgängig"))
+        self.assertFalse(self.frei("Rückgängig"))
 
     def zug(self, art: str, x: float, y: float) -> None:
         self.c.rufe("Input.dispatchMouseEvent", type=art, x=x, y=y, button="left", buttons=0 if art == "mouseReleased" else 1, clickCount=1)
@@ -387,7 +411,7 @@ class Bearbeiten(unittest.TestCase):
             self.klick("Rückgängig")
             n = self.schnitt()
             self.assertEqual((n["anfang"], n["ende"]), erwartet)
-        self.assertFalse(self.sichtbar("Rückgängig"))
+        self.assertFalse(self.frei("Rückgängig"))
 
     def test_griffe_bleiben_erreichbar(self) -> None:
         trifft = "(() => { const r = $('.spur').getBoundingClientRect(), y = r.y + r.height / 2;" \
@@ -396,13 +420,17 @@ class Bearbeiten(unittest.TestCase):
         self.assertEqual(self.js(trifft % "r.left - 10, r.left + 2, r.right - 2, r.right + 10"), ["Anfang", "Anfang", "Ende", "Ende"])
         self.assertGreaterEqual(self.js("Math.min(...[...document.querySelectorAll('#seite-bearbeiten .griff')].map((g) => g.offsetWidth))"), 16)
         self.sende(clips=[{**self.clip, "dauer": 9000.0}])  # die kürzeste Auswahl ist hier schmaler als ein Bildpunkt
-        self.js(f"App.gehe('clips'); App.bearbeite({json.dumps(self.pfad)}); regler(0, 4500); regler(1, 4500)")
+        self.js(f"App.gehe('clips'); App.bearbeite({json.dumps(self.pfad)});"
+                " Editor.aendere(() => Object.assign(Editor.wahl(), { anfang: 44990, ende: 45010 })); regler(0, 4500); regler(1, 4500)")
         x = "r.left + wert(0) / 9000 * r.width"
         self.assertEqual(self.js(trifft % f"{x} - 8, {x} + 8"), ["Anfang", "Ende"])
 
     def test_griffe_mit_der_tastatur(self) -> None:
         name = "[document.activeElement.getAttribute('role'), document.activeElement.getAttribute('aria-label')]"
-        self.js("$('.spielen').focus()")
+        self.js("$('.spur').focus()")
+        self.c.rufe("Input.dispatchKeyEvent", type="keyDown", key="Tab", code="Tab", windowsVirtualKeyCode=9, modifiers=8)
+        self.c.rufe("Input.dispatchKeyEvent", type="keyDown", key="Tab", code="Tab", windowsVirtualKeyCode=9, modifiers=8)
+        self.assertTrue(self.js("$('.werkzeuge').contains(document.activeElement)"))  # erst die Werkzeuge, dann die Zeitleiste
         folge = []
         for _ in range(3):
             self.taste("Tab", 9)
@@ -416,7 +444,7 @@ class Bearbeiten(unittest.TestCase):
             self.druecke(name_, code, code=name_, **mehr)
             self.assertEqual(self.js("wert(1)"), erwartet, name_)
         self.assertEqual(self.js(werte), ["0", "6", "6", "6,0 s"])
-        self.klick("Rückgängig") if self.sichtbar("Rückgängig") else None
+        self.klick("Rückgängig") if self.frei("Rückgängig") else None
         self.assertEqual(self.schnitt()["ende"], 6)
         self.js("document.querySelectorAll('#seite-bearbeiten .griff')[0].focus()")
         self.druecke("ArrowRight", 39, code="ArrowRight", modifiers=8)
@@ -425,25 +453,26 @@ class Bearbeiten(unittest.TestCase):
         self.assertEqual(self.js("wert(0)"), 5.5)
         self.druecke("Home", 36, code="Home")
         self.assertEqual(self.js("wert(0)"), 0)
-        self.assertFalse(self.sichtbar("Rückgängig"))  # schnell hintereinander und wieder am Anfang: nichts geschehen
+        self.assertFalse(self.frei("Rückgängig"))  # schnell hintereinander und wieder am Anfang: nichts geschehen
 
-    def test_zeile_unter_der_leiste(self) -> None:
-        self.assertEqual(self.js("document.querySelectorAll('#seite-bearbeiten .schnitt input[type=range]').length"), 1)  # nur der Ausschnitt
+    def test_werkzeugzeile(self) -> None:
+        """Alles in einer Zeile, nichts abgeschnitten, und wo der Text fehlt, sagen `title` und `aria-label`, was der Knopf tut."""
+        self.assertEqual(self.js("document.querySelectorAll('#seite-bearbeiten .schnitt input[type=range]').length"), 0)
         for sprache in ("de", "en"):
-            with self.subTest(sprache=sprache):
-                if sprache == "en":
-                    self.c.rufe("Page.navigate", url=(UI / "index.html").as_uri() + "#en")
-                    self.warte("document.readyState === 'complete' && window.__gesendet.length > 0 && SPRACHE === 'en'")
-                    self.sende(clips=[{**self.clip, "dauer": 9000.0}])
-                    self.js(f"App.bearbeite({json.dumps(self.pfad)})")
-                self.breite(800)
-                maße = self.js("(() => { const z = document.querySelector('#seite-bearbeiten .grenzen');"
-                               " const k = [...z.querySelectorAll('button, span')].map((e) => e.getBoundingClientRect());"
-                               " return [z.scrollWidth - z.clientWidth, Math.max(...k.map((r) => r.top + r.height / 2)) - Math.min(...k.map((r) => r.top + r.height / 2)),"
-                               " Math.max(...k.map((r) => r.height))]; })()")
-                self.assertEqual(maße[0], 0)
-                self.assertLess(maße[1], 2)
-                self.assertLessEqual(maße[2], 44)
+            if sprache == "en":
+                self.c.rufe("Page.navigate", url=(UI / "index.html").as_uri() + "#en")
+                self.warte("document.readyState === 'complete' && window.__gesendet.length > 0 && SPRACHE === 'en'")
+                self.sende(clips=[{**self.clip, "dauer": 9000.0}])
+                self.js(f"App.bearbeite({json.dumps(self.pfad)})")
+            for breite, mit_text in ((1360, True), (1340, True), (1100, False), (900, False)):
+                with self.subTest(sprache=sprache, breite=breite):
+                    self.breite(breite)
+                    knoepfe = self.js("[...document.querySelectorAll('#seite-bearbeiten .werkzeuge button')].map((k) => { const r = k.getBoundingClientRect();"
+                                      " return [r.top, r.height, k.scrollWidth - k.clientWidth, !!k.title, k.getAttribute('aria-label') === k.textContent, k.lastChild.offsetParent !== null]; })")
+                    self.assertEqual(len(knoepfe), 13)
+                    self.assertEqual({tuple(k[:2]) for k in knoepfe}, {(knoepfe[0][0], 44)})
+                    self.assertEqual({tuple(k[2:5]) for k in knoepfe}, {(0, True, True)})
+                    self.assertEqual(sum(k[5] for k in knoepfe), 5 if mit_text else 0)
 
     def test_speichern_bleibt_erreichbar(self) -> None:
         frei = "(() => { const k = %s, r = k.getBoundingClientRect(); return r.bottom <= innerHeight &&" \
@@ -472,14 +501,14 @@ class Bearbeiten(unittest.TestCase):
             self.js("document.getElementById('klein').hidden = true")
 
     def test_alles_zuruecksetzen(self) -> None:
-        self.assertFalse(self.sichtbar("Alles zurücksetzen"))
+        self.assertFalse(self.frei("Alles zurücksetzen"))
         self.js("regler(0, 1)")
         self.klick("2×")
         geschnitten = self.schnitt()
         self.js("knopf('Alles zurücksetzen').focus()")
         self.klick("Alles zurücksetzen")
         self.assertEqual((self.schnitt()["anfang"], "tempo" in self.schnitt()), (0, False))
-        self.assertFalse(self.sichtbar("Alles zurücksetzen"))
+        self.assertFalse(self.frei("Alles zurücksetzen"))
         self.assertEqual(self.js("document.activeElement.textContent"), "Rückgängig")
         self.verlasse_und_oeffne()
         self.klick("Rückgängig")
@@ -507,12 +536,14 @@ class Bearbeiten(unittest.TestCase):
                 time.sleep(0.2)
                 self.assertEqual(self.js("[plays, $('video').paused]"), [1, False])
                 self.js("$('video').pause()")
+        self.reiter("stueck")
         self.js("knopf('2×').focus()")
         self.druecke(" ", 32, code="Space", text=" ")
         self.assertEqual(self.js("[$('video').playbackRate, $('video').paused]"), [2, True])
 
     def test_strg_z_und_esc(self) -> None:
         self.klick("2×")
+        self.reiter("stueck")
         self.js("knopf('2×').focus()")  # auch von den Wahlen rechts aus
         self.druecke("z", 90, code="KeyZ", modifiers=2)
         self.assertNotIn("tempo", self.schnitt())
@@ -568,17 +599,18 @@ class Bearbeiten(unittest.TestCase):
         self.assertEqual(self.schnitt()["ende"], 5.9)
 
     def test_stueck_aus_der_mitte_entfernen(self) -> None:
-        sichtbar = "[...document.querySelectorAll('#seite-bearbeiten .werkzeuge button')].filter((k) => k.offsetParent).map((k) => k.textContent)"
+        benutzbar = "[...document.querySelectorAll('#seite-bearbeiten .werkzeuge button')].filter((k) => !k.disabled && !window.Editor.orte.zoom.contains(k)).map((k) => k.textContent)"
+        einfach = ["Teilen", "Anfang hier", "Ende hier", "Zum Anfang", "Ein Bild zurück", "Abspielen", "Ein Bild vor"]
         dauer = "$('.auswahldauer').textContent"
-        self.assertEqual(self.js(sichtbar), ["Hier teilen", "Bild speichern"])  # im einfachen Fall kommt sonst nichts dazu
+        self.assertEqual(self.js(benutzbar), einfach)
         self.assertEqual([self.stuecke(), self.js("$('.hilfe').hidden")], [[], True])
         self.assertNotIn("stuecke", self.schnitt())
         self.bei(2)
-        self.klick("Hier teilen")
+        self.klick("Teilen")
         self.bei(3.504)
-        self.klick("Hier teilen")
+        self.klick("Teilen")
         self.assertEqual(self.stuecke(), ["stueck", "stueck", "stueck hier"])
-        self.assertIn("Klicke in der Leiste auf das Stück", self.js("$('.hilfe').innerText"))
+        self.assertIn("Klicke in der Zeitleiste auf das Stück", self.js("$('.hilfe').innerText"))
         self.assertNotIn("stuecke", self.schnitt())  # geteilt, aber nichts entfernt
         r = self.js("(() => { const r = $('.spur').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
         for art in ("mousePressed", "mouseReleased"):  # mit der Maus auf das mittlere Stück
@@ -602,13 +634,13 @@ class Bearbeiten(unittest.TestCase):
         self.assertEqual(self.js("wert(1)"), 4.1)  # 0,5 s bleiben übrig
         self.js("regler(1, 6); regler(0, 0)")
         self.bei(2.5)
-        self.klick("Stück zurückholen")
+        self.klick("Zurückholen")
         self.assertEqual(self.js(dauer), "6,0 s")
         self.klick("Rückgängig")
         self.assertEqual(self.js(dauer), "4,5 s")
-        while self.sichtbar("Rückgängig"):
+        while self.frei("Rückgängig"):
             self.klick("Rückgängig")
-        self.assertEqual(self.js(sichtbar), ["Hier teilen", "Bild speichern"])
+        self.assertEqual(self.js(benutzbar), [*einfach, "Wiederholen"])
         self.assertEqual(self.stuecke(), [])
 
     def test_stuecke_mit_der_tastatur(self) -> None:
@@ -644,37 +676,37 @@ class Bearbeiten(unittest.TestCase):
     def test_grenzen_beim_teilen(self) -> None:
         toast = "document.getElementById('toast').textContent"
         self.bei(0.1)
-        self.klick("Hier teilen")
+        self.klick("Teilen")
         self.assertIn("zu nah an einem Rand", self.js(toast))
         self.js("regler(0, 2)")
         self.bei(1)
-        self.klick("Hier teilen")
+        self.klick("Teilen")
         self.assertIn("außerhalb von Anfang und Ende", self.js(toast))
         self.js("regler(0, 0)")
         self.bei(0.4)
-        self.klick("Hier teilen")
+        self.klick("Teilen")
         self.bei(3)
-        self.klick("Stück entfernen")  # übrig wären 0,4 s
-        self.assertTrue(self.js("knopf('Stück entfernen').disabled"))
+        self.klick("Entfernen")  # übrig wären 0,4 s
+        self.assertTrue(self.js("knopf('Entfernen').disabled"))
         self.assertEqual(self.stuecke(), ["stueck", "stueck hier"])
         self.js("$('.spur').focus()")
         self.taste("Delete", 46)
         self.assertEqual(self.stuecke(), ["stueck", "stueck hier"])
         for i in range(2, umwandler.MEISTE_STUECKE):
             self.bei(0.4 + (i - 1) * 0.25)
-            self.klick("Hier teilen")
+            self.klick("Teilen")
         self.assertEqual(len(self.stuecke()), umwandler.MEISTE_STUECKE)
         self.bei(5.7)
-        self.klick("Hier teilen")
+        self.klick("Teilen")
         self.assertIn(f"Mehr als {umwandler.MEISTE_STUECKE} Stücke", self.js(toast))
         self.assertEqual(len(self.stuecke()), umwandler.MEISTE_STUECKE)
 
     def test_vorschau_ueberspringt_entferntes(self) -> None:
         for sekunden in (1, 4):
             self.bei(sekunden)
-            self.klick("Hier teilen")
+            self.klick("Teilen")
         self.bei(2)
-        self.klick("Stück entfernen")
+        self.klick("Entfernen")
         self.js("regler(1, 4.6); window.zeiten = []; const v = $('video'); v.currentTime = 0.5;"
                 "const merke = () => { if (!v.paused && !v.seeking) zeiten.push(v.currentTime); requestAnimationFrame(merke); }; merke()")
         self.klick("Abspielen")
@@ -712,8 +744,9 @@ class Bearbeiten(unittest.TestCase):
         shutil.copyfile(self.pfad, neu)
         self.addCleanup(neu.unlink)
         self.js("$('video').currentTime = 2.5")
-        self.klick("Hier teilen")
-        self.klick("Stück entfernen")
+        self.klick("Teilen")
+        self.klick("Entfernen")
+        self.bei(1)
         self.klick("2×")
         self.klick("Quadrat")
         self.js("{ const l = $('.lage input'); l.value = 20; l.dispatchEvent(new Event('input')); } $('.schalter').click()")
@@ -873,6 +906,7 @@ class Bearbeiten(unittest.TestCase):
         self.assertIn("Lautstärke: stumm", self.js("$('.lautschild').textContent"))
         self.js(laut % 130)
         self.assertEqual(self.js("$('video').volume"), 1)
+        self.reiter("ton")
         self.assertIn("Über 100 % hörst du erst im fertigen Clip.", self.js("$('.wahlen').innerText"))
         self.klick("Neuen Clip speichern")
         self.klick("Speichern und kopieren")  # gesperrt, solange Python nicht geantwortet hat
@@ -886,6 +920,7 @@ class Bearbeiten(unittest.TestCase):
 
     def test_computerton_und_mikrofon(self) -> None:
         """Nur ein Clip mit einzelnen Tonspuren hat zwei Regler; die Vorschau verspricht nicht mehr, als zu hören ist."""
+        self.reiter("ton")
         schilder = "[...document.querySelectorAll('.lautschild')].filter((s) => s.offsetParent).map((s) => s.textContent)"
         saetze = "[...document.querySelectorAll('.lautschild ~ .grund')].filter((s) => s.offsetParent).map((s) => s.textContent)"
         self.assertEqual(self.js(schilder), ["Lautstärke: 100 %"])
@@ -914,6 +949,7 @@ class Bearbeiten(unittest.TestCase):
 
     def test_lautregler_nennen_ihren_hinweis(self) -> None:
         """Was die Vorschau nicht hören lässt, steht unter den Reglern; ein Screenreader liest es nur, wenn es mit ihnen verknüpft ist."""
+        self.reiter("ton")
         self.sende(clips=[{**self.clip, "einzeln": True}])
         self.js(f"App.gehe('clips'); App.bearbeite({json.dumps(self.pfad)})")
         for computer, mikrofon, anfang in ((100, 100, None), (100, 0, "In der Vorschau"), (120, 120, "Über 100 %"), (50, 50, None)):
@@ -930,7 +966,7 @@ class Bearbeiten(unittest.TestCase):
         self.js(f"App.gehe('clips'); App.bearbeite({json.dumps(self.pfad)})")
         self.js("$('video').currentTime = 2")
         self.warte("!$('video').seeking && $('video').currentTime === 2")
-        self.klick("Hier teilen")
+        self.klick("Teilen")
         self.js("{ const m = document.querySelectorAll('.lautschild input')[2]; m.value = 30; m.dispatchEvent(new Event('input')); }")
         self.klick("Rückgängig")  # zuerst die Lautstärke, dann die Teilung
         self.assertEqual((self.schnitt().get("mikrofon"), len(self.stuecke())), (None, 2))
@@ -945,7 +981,9 @@ class Bearbeiten(unittest.TestCase):
         self.klick("Quadrat")
         self.klick("GIF")
         self.assertTrue(self.js("$('.lautschild input').disabled && $('video').muted"))
+        self.reiter("ton")
         self.assertTrue(self.js(sichtbar % "'GIF hat keinen Ton.'"))
+        self.reiter("bild")
         self.klick("MP3")
         self.assertTrue(self.js("knopf('Quadrat').disabled && !$('.lautschild input').disabled"))
         self.assertTrue(self.js(sichtbar % "'MP3 hat kein Bild.'"))
@@ -953,20 +991,22 @@ class Bearbeiten(unittest.TestCase):
         self.assertEqual(self.js("[__gesendet[0].ausschnitt, __gesendet[0].format]"), ["original", "mp3"])
 
     def test_weitere_formate_behalten_den_schnitt(self) -> None:
-        sichtbar = "[...$('.wahlen').querySelectorAll('[data-wert]')].filter((k) => k.offsetParent).map((k) => k.textContent)"
-        self.assertEqual(self.js(sichtbar)[8:-4], ["MP4", "GIF", "MP3"])
+        self.reiter("ausgabe")
+        sichtbar = "[...$('#tafel-ausgabe').querySelectorAll('[data-wert]')].filter((k) => k.offsetParent).map((k) => k.textContent)"
+        self.assertEqual(self.js(sichtbar)[:-4], ["MP4", "GIF", "MP3"])
         self.js("regler(0, 1.3); regler(1, 4.7)")
         self.klick("Quadrat")
         self.klick("Weitere Formate")
-        self.assertEqual(self.js(sichtbar)[8:-4], ["MP4", "GIF", "MP3", "MKV", "WebM", "MOV", "AVI", "M4A", "Opus", "OGG", "FLAC", "WAV"])
+        self.assertEqual(self.js(sichtbar)[:-4], ["MP4", "GIF", "MP3", "MKV", "WebM", "MOV", "AVI", "M4A", "Opus", "OGG", "FLAC", "WAV"])
         self.klick("WebM")
         self.klick("Weniger Formate")
-        self.assertEqual(self.js(sichtbar)[8:-4], ["MP4", "GIF", "MP3", "WebM"])
+        self.assertEqual(self.js(sichtbar)[:-4], ["MP4", "GIF", "MP3", "WebM"])
         self.klick("Neuen Clip speichern")
         self.assertEqual(self.js("__gesendet"), [{"typ": "schneiden", "pfad": self.pfad, "anfang": 1.3, "ende": 4.7, "ausschnitt": "quadrat",
                                                   "lautstaerke": 100, "format": "webm", "groesse": 0, "kopieren": False}])
         self.klick("Weitere Formate")
         self.klick("FLAC")
+        self.reiter("bild")
         self.assertTrue(self.js("knopf('Quadrat').disabled && $('.wahlen').innerText.includes('FLAC hat kein Bild.')"))
 
     def test_groesse(self) -> None:
@@ -1055,7 +1095,7 @@ class Bearbeiten(unittest.TestCase):
         """„5231,4 s“ ließe sich mit keiner anderen Zeitangabe vergleichen, die Übersicht und der Abspieler sagen 1:27:11."""
         self.sende(clips=[self.clip, {**self.clip, "pfad": self.pfad + "x", "dauer": 9000.04}])
         self.js(f"App.bearbeite({json.dumps(self.pfad + 'x')}); regler(0, 59.9)")
-        texte = "[...document.querySelectorAll('#seite-bearbeiten .grenzen span')].map((s) => s.textContent).concat($('.auswahldauer').textContent)"
+        texte = "[...document.querySelectorAll('#seite-bearbeiten .griff')].map((g) => g.title).concat($('.auswahldauer').textContent)"
         self.assertEqual(self.js(texte), ["Anfang: 59,9 s", "Ende: 2:30:00,0", "2:29:00,1"])
         self.js("regler(0, 5231.4)")
         self.assertEqual(self.js(texte)[0], "Anfang: 1:27:11,4")
@@ -1105,8 +1145,9 @@ class Bearbeiten(unittest.TestCase):
         for breite in (1360, 1100):
             with self.subTest(breite=breite):
                 self.breite(breite)
-                luecke = "$('.speichern').getBoundingClientRect().top - $('.speichern').previousElementSibling.getBoundingClientRect().bottom"
-                self.assertGreaterEqual(self.js(luecke), 0)
+                for name in ("bild", "text", "stueck", "ton", "ausgabe"):
+                    self.reiter(name)
+                    self.assertGreaterEqual(self.js(f"$('.speichern').getBoundingClientRect().top - $('#tafel-{name}').getBoundingClientRect().bottom"), 0)
                 self.assertLessEqual(self.js("$('.vorschaubuehne').offsetHeight / $('.vorschaubuehne').offsetWidth"), 9 / 16 + 0.002)
 
     def test_fortschritt_ist_im_kleinen_fenster_zu_sehen(self) -> None:
@@ -1155,7 +1196,7 @@ class Bearbeiten(unittest.TestCase):
         self.taste("t", 84)
         self.assertEqual(len(self.stuecke()), 2)
         self.js("knopf('Rückgängig').focus(); knopf('Rückgängig').click()")
-        self.assertEqual(self.js("document.activeElement.textContent"), "Hier teilen")
+        self.assertEqual(self.js("document.activeElement.textContent"), "Wiederholen")
         schnitt = {"pfad": self.pfad, "zustand": "laeuft", "anteil": 0.4, "text": "", "ergebnis": None}
         self.js("knopf('Neuen Clip speichern').focus(); knopf('Neuen Clip speichern').click()")
         self.sende(schnitt=schnitt)

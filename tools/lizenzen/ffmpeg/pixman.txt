@@ -1,9 +1,4 @@
-[Angaben des Ubuntu-Pakets libpixman-1-0 0.42.2-1build1; der Text des Projekts war beim Zusammenstellen nicht erreichbar]
-
-This package was downloaded from
-https://xorg.freedesktop.org/releases/individual/lib/
-
-Debian packaging by Julien Cristau <jcristau@debian.org>, 18 May 2007.
+[https://gitlab.freedesktop.org/pixman/pixman.git, Stand b88b92e512a3, Datei COPYING]
 
 The following is the MIT license, agreed upon by most contributors.
 Copyright holders of new code should use this license statement where

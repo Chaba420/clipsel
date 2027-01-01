@@ -1,6 +1,7 @@
 """WebView2 über COM und ctypes: Rückrufobjekte, Lader, Einstellungen und Ereignisse einer Seite in einem Fenster."""
 from __future__ import annotations
 
+# Für den WebView2 Loader und die Laufzeit von Visual C++ gilt eine zusätzliche Erlaubnis nach GPL 3, § 7. Sie steht in README.md.
 import ctypes
 import logging
 import os

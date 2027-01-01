@@ -295,6 +295,27 @@ class Verwalten(unittest.TestCase):
         self.js("(document.querySelector('.titelzeile .b:not([hidden])').focus(), App.empfange({ typ: 'gehe', seite: 'clips' }))")
         self.assertEqual(self.js("fokus()"), "Auswählen")  # wer ihn hat, behält ihn
 
+    def test_doppelklick_trifft_nur_das_erste(self) -> None:
+        """Der zweite Klick landete sonst im offenen Clip oder auf einer fremden Karte."""
+        def doppelt(ziel: str) -> None:
+            self.js("new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(() => f(0))))")  # vorher liegt alles woanders
+            x, y = self.js(f"(() => {{ const r = {ziel}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+            for n in (1, 2):
+                for art in ("mousePressed", "mouseReleased"):
+                    self.c.rufe("Input.dispatchMouseEvent", type=art, x=x, y=y, button="left", clickCount=n)
+        mehr = [{**self.clips[2], "pfad": f"/x/{i}.mp4", "name": str(i)} for i in range(30)]
+        self.sende(clips=[*self.clips, *mehr])  # dann liegt auch hinter der Rückfrage eine Karte
+        self.js("window.klicks = []; document.addEventListener('click', (e) => klicks.push(e.target.className))")
+        doppelt("karte(0).querySelector('.vorschau')")
+        self.warte("V.currentTime > 0.3")  # der zweite Klick hätte das Video angehalten
+        self.assertEqual(self.js("[V.paused, klicks.length]"), [False, 1])
+        self.js("[...document.querySelectorAll('#seite-clips button')].find((k) => k.textContent === 'Zurück zu den Clips').click()")
+        self.js("karte(1).querySelector('.vorschau').focus()")
+        self.taste("Delete")
+        doppelt("document.querySelector('dialog .p')")
+        self.assertEqual(self.js("[document.querySelector('dialog').open, V.hasAttribute('src'), __gesendet]"),
+                         [False, False, [{"typ": "loeschen", "pfad": self.clips[1]["pfad"]}]])
+
     def test_gehaltenes_enter_trifft_nur_einen_knopf(self) -> None:
         """Beim Halten wiederholt Windows die Taste. Der Fokus ist dann schon weiter: Aus dem Menü läge der Clip ungefragt im Papierkorb."""
         def halte() -> None:

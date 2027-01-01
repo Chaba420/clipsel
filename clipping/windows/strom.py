@@ -14,9 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
-from ..aufnahme import einzelspuren, kodieren, stueckausgabe, tonteil, zielmass
+from ..aufnahme import FARBANGABEN, einzelspuren, kodieren, mikrofonfilter, stueckausgabe, tonteil, zielmass
 from ..flaeche import Flaeche
-from ..prozess import OHNE_FENSTER, Meldungen, beende_hart
+from ..gemeinsam import MIKROFON_FEHLT
+from ..prozess import OHNE_FENSTER, Meldungen, beende_hart, probiere
+from ..sprache import t
 from . import lage
 from .bildschirm import Windowsflaeche, innenmass
 from .ton import COMPUTER, MIKROFON, Tonquelle, uhr
@@ -30,12 +32,14 @@ STEHT = "Das Bild steht still, eine Probe ist gerade nicht möglich"  # kein Feh
 BEWEGT_MINDESTENS = 5.0  # so lange vor dem Ende der Probe muss sich etwas bewegt haben, damit ihr Scheitern zählt
 KURZ = 10.0  # endet FFmpeg früher, liegt es wohl am Weg
 ERHOLUNG = 600.0  # danach darf ein gescheiterter Weg wieder an die Reihe kommen
-NACHSICHT = 3  # so oft hintereinander gilt eine Störung von außen als Entschuldigung
+NACHSICHT = 4  # so oft hintereinander gilt eine Störung von außen als Entschuldigung; mit den Pausen des Motors sind das gut 10 s
 # So endet FFmpeg, wenn Windows den Bildschirm umschaltet, sperrt oder die Grafikkarte zurücksetzt. Der Weg selbst ist in Ordnung.
-STOERUNGEN = ("887a0026", "887a0005", "887a0006", "887a0007", "887a0020", "Output parameters changed", "duplication access denied")
+STOERUNGEN = ("887a0026", "887a0005", "887a0006", "887a0007", "887a0020", "Output parameters changed", "duplication access denied",
+               "Failed duplicating output", "Failed to enumerate DXGI output")  # die letzten beiden beim Start, solange ein Bildschirm erst angeht
 UNSICHER = ("h264_amf", "h264_qsv")  # versagen sie im Betrieb auf zwei Wegen, übernimmt der Prozessor
 AUSWEICHEN_NACH = 3  # so oft hintereinander muss jeder Weg eines Encoders seine Probe verfehlen, bis der nächste dran ist
 NACHSEHEN, NACHSEHEN_HOECHSTENS = 60.0, 3600.0  # Sekunden bis zum Blick nach dem besseren Encoder, jedes Mal doppelt so lang
+AUSFALL_NACH = 5.0  # Sekunden ohne Mikrofon, bis der Nutzer es erfährt: Beim Umstecken oder gleich nach dem Anmelden fehlt es oft nur kurz
 _VORRANG = 0x00008000  # ABOVE_NORMAL_PRIORITY_CLASS: ein ausgelastetes Spiel soll die Aufnahme nicht aushungern
 _log = logging.getLogger(__name__)
 
@@ -108,36 +112,39 @@ def bild_teile(weg: Weg, f: Flaeche, e: Mapping[str, Any], beginn: float,
     elif bild:
         eingabe, kette = list(bild), ["[0:v]null"]
     else:
-        eingabe = ["-thread_queue_size", "64", "-f", "gdigrab", "-framerate", str(fps), "-offset_x", str(f.x), "-offset_y", str(f.y),
+        eingabe = ["-f", "gdigrab", "-framerate", str(fps), "-offset_x", str(f.x), "-offset_y", str(f.y),
                    "-video_size", f"{f.breite}x{f.hoehe}", "-i", "desktop"]
         kette = ["[0:v]null"]
     if mass and not weg.direkt:
         kette.append(f"scale={mass[0]}:{-2 if weg.quelle == 'gfxcapture' else mass[1]}")
     # Das erste Bild bekommt die Zeit seit `beginn`, alle weiteren behalten ihren Abstand dazu.
     kette.append(f"setpts='(if(eq(N,0),st(0,time(0)-{beginn:.6f}-T),0)*0+T+ld(0))/TB'")
+    if not weg.direkt and weg.kodierer in FARBANGABEN:  # was AMF und Quick Sync aus RGB rechnen und dazuschreiben, ist auf keiner solchen Karte gemessen
+        kette.append(FARBANGABEN[weg.kodierer])
     return eingabe, ",".join(kette) + "[bild]"
 
 
 def puffer_befehl(weg: Weg, f: Flaeche, e: Mapping[str, Any], ordner: Path, beginn: float, ton: Sequence[str],
-                  bild: Optional[Sequence[str]] = None) -> list[str]:
-    """Der Dauerbefehl; `ton` sind die Pipes. Kein `-nostdin`: beendet wird mit „q“."""
+                  bild: Optional[Sequence[str]] = None, rein: str = "") -> list[str]:
+    """Der Dauerbefehl; `ton` sind die Pipes, `rein` ist der Filter für das Mikrofon. Kein `-nostdin`: beendet wird mit „q“."""
     eingabe, filter_ = bild_teile(weg, f, e, beginn, bild)
     erste = 1 if "-i" in eingabe else 0
     befehl = FFMPEG + eingabe
     for pipe in ton:
-        befehl += ["-thread_queue_size", "1024", "-f", "s16le", "-ar", "48000", "-ch_layout", "stereo", "-probesize", "32", "-i", pipe]
+        # Kein `-thread_queue_size`: Bei Eingaben ist es seit FFmpeg 7.0 ohne Wirkung, und 9.1 bricht daran ab.
+        befehl += ["-f", "s16le", "-ar", "48000", "-ch_layout", "stereo", "-probesize", "32", "-i", pipe]
     befehl += ["-filter_complex", filter_, "-map", "[bild]"]
     if ton:
         # Die Lautstärken stecken schon in den Pipes und ändern sich ohne neues FFmpeg, die Grenze steht deshalb immer da. Was nicht
         # übersteuert, bleibt unverändert.
-        befehl += tonteil(erste, [100] * len(ton), einzelspuren(e), "alimiter=level=0:limit=1:latency=1", "")  # den Gleichlauf macht schon `Zeitachse`
+        befehl += tonteil(erste, [100] * len(ton), einzelspuren(e), "alimiter=level=0:limit=1:latency=1", "", rein)  # den Gleichlauf macht schon `Zeitachse`
     return befehl + kodieren(weg.kodierer, e["fps"], e.get("qualitaet", "mittel")) + stueckausgabe(ordner, bool(ton))
 
 
 def _probiere(befehl: list[str]) -> Optional[str]:
     """None, wenn es klappt, sonst was FFmpeg dazu sagt."""
     try:
-        p = subprocess.run(befehl, capture_output=True, timeout=PROBE_HOECHSTENS, stdin=subprocess.DEVNULL, **OHNE_FENSTER)
+        p = probiere(befehl, PROBE_HOECHSTENS, binde=_binde)  # eine Probe ohne Antwort endet nie von selbst, und die Zeitgrenze stirbt mit dem Programm
     except subprocess.TimeoutExpired:
         return KEINE_ANTWORT
     if p.returncode == 0:
@@ -258,18 +265,22 @@ class Strom:
         self._entschuldigt = 0
         self._abdruck: tuple[float, Optional[bytes]] = (0.0, None)
         self._ton: list[Tonquelle] = []
+        self._ausfall_gemeldet = False  # dass das Mikrofon fehlt
         self._beginn = (0.0, 0.0)  # derselbe Augenblick auf `uhr` und auf der Computeruhr
         self._meldungen: Optional[Meldungen] = None
 
     def starte(self, e: Mapping[str, Any], flaeche: Flaeche, ordner: Path) -> "subprocess.Popen[bytes]":
         self.weg = weg = self._waehle(e, flaeche)
         self._beende_ton()
+        if not e["mikrofon"]:
+            self._ausfall_gemeldet = False
+        rein = mikrofonfilter(e)  # die Probe dauert, deshalb vor der Uhr
         jetzt, beginn = self._beginn = uhr(), time.time()
         try:
             for art, an in ((COMPUTER, e["ton"]), (MIKROFON, e["mikrofon"])):
                 if an:  # einzeln gemerkt: scheitert die zweite, muss die erste trotzdem enden
                     self._ton.append(Tonquelle(art, jetzt, *_tonwerte(art, e)))
-            befehl = puffer_befehl(weg, flaeche, e, ordner, beginn, [t.name for t in self._ton], self._bild)
+            befehl = puffer_befehl(weg, flaeche, e, ordner, beginn, [t.name for t in self._ton], self._bild, rein)
             self._meldungen = Meldungen(ordner / "ffmpeg.log")
             prozess = subprocess.Popen(befehl, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._meldungen.strom,
                                        creationflags=OHNE_FENSTER["creationflags"] | _VORRANG)
@@ -379,6 +390,10 @@ class Strom:
     def gesperrt(self) -> bool:
         return not self._bild and lage.gesperrt()
 
+    def umgeschaltet(self, meldung: str) -> bool:
+        """Endete FFmpeg, weil Windows ihm den Bildschirm weggenommen hat?"""
+        return not self._bild and any(s in meldung for s in STOERUNGEN)
+
     def sorte(self) -> str:
         """Nur Stücke derselben Sorte passen in eine Datei."""
         return f"{self.weg.kodierer} {self.weg.direkt}" if self.weg else ""
@@ -464,7 +479,15 @@ class Strom:
         return False
 
     def neuer_ausfall(self) -> str:
-        return ""
+        """Der Satz für den Nutzer, wenn das eingeschaltete Mikrofon fehlt, je Ausfall nur einmal, auch über ein neues FFmpeg hinweg."""
+        quelle = next((q for q in self._ton if q.art == MIKROFON), None)
+        fehlt = quelle.fehlt() if quelle else 0.0
+        if quelle and not fehlt and quelle.gehoert:
+            self._ausfall_gemeldet = False
+        if fehlt < AUSFALL_NACH or self._ausfall_gemeldet:
+            return ""
+        self._ausfall_gemeldet = True
+        return t(MIKROFON_FEHLT)
 
     def stelle_ton(self, e: Mapping[str, Any]) -> None:
         """Lautstärke und Mikrofon wechseln im laufenden Strom."""
@@ -487,7 +510,7 @@ class Strom:
             self._gehangen[self.weg] = jetzt
         else:
             # Code 0 heißt: Die Quelle ist weg, etwa ein geschlossenes Fenster.
-            if (code == 0 or any(s in meldung for s in STOERUNGEN)) and self._entschuldigt < NACHSICHT:
+            if (code == 0 or self.umgeschaltet(meldung)) and self._entschuldigt < NACHSICHT:
                 self._entschuldigt += 1
                 return ""  # derselbe Weg, ohne neue Probe
             schuld = kurz

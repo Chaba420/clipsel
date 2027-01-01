@@ -235,8 +235,12 @@ class FensterTest(unittest.TestCase):
             f.schliesse()
 
     def test_marke(self) -> None:
+        haupt = next(s for s in malen.schirme() if s.haupt)
+        einer = mock.patch("clipping.windows.anzeige.schirme", return_value=[haupt])  # auf einen zweiten wiche die Marke aus
+        einer.start()
+        self.addCleanup(einer.stop)
         marke = Anzeige(self.s, lambda: None, faktor=1.5)
-        ganz = list(malen.schirme()[0].ganz)
+        ganz = list(haupt.ganz)
         marke.zeige(True)
         marke.unsichtbar = False
         marke.setze({**ZUSTAND, "flaeche": ganz})

@@ -141,6 +141,17 @@ def uebernimm_eintraege() -> None:
         _log.exception("Die Einträge aus dem Quelltext-Ordner ließen sich nicht übernehmen")
 
 
+def vergiss_autostart() -> None:
+    """Nach dem Deinstallieren: Der eigene Eintrag geht, auch ein abgeschalteter. Anders als `stelle` verlangt das keinen Starter mehr."""
+    datei, start = _datei("autostart"), WURZEL.parents[1] / "bin" / "clipsel"
+    if os.environ.get("CLIPSEL_ORDNER") or (_lies(datei) or {}).get(_MARKE) != _wert(str(start)):
+        return  # fremd, oder er gehört einem Quelltext-Ordner
+    try:
+        datei.unlink()
+    except OSError:
+        _log.exception("Der Eintrag zum Anmelden ließ sich nicht löschen")
+
+
 def sperre_auflegen() -> bool:
     """Hält SIGHUP zurück, bis `beim_auflegen` es abholt. Vor allen anderen Threads aufrufen, unter Linux also vor `import gi`.
 

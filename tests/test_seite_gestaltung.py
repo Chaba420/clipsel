@@ -83,6 +83,22 @@ class Gestaltung(unittest.TestCase):
         self.assertLessEqual(hilfe[1], karte[1])
         self.assertEqual(feld[2], karte[2])
 
+    def test_kontrastdesign(self) -> None:
+        """Kontrastdesigns von Windows nehmen jeder Fläche ihre Farbe. Was an ist und was gewählt, muss trotzdem zu sehen sein."""
+        def bild(wo: str) -> str:
+            self.js("new Promise((f) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => f(0))), 200))")
+            x, y, b, h = self.js(f"(() => {{ const r = document.querySelector('{wo}').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }})()")
+            return self.c.rufe("Page.captureScreenshot", format="png", clip={"x": x, "y": y, "width": b, "height": h, "scale": 1})["data"]
+        self.c.rufe("Emulation.setEmulatedMedia", features=[{"name": "forced-colors", "value": "active"}])
+        self.addCleanup(self.c.rufe, "Emulation.setEmulatedMedia", features=[])
+        self.js("App.gehe('einstellungen')")
+        for wo, name, aus, an in (("#seite-einstellungen .schalter", "aria-checked", "false", "true"), ("nav .b", "aria-current", "false", "page")):
+            bilder = []
+            for wert in (aus, an):
+                self.js(f"document.querySelector('{wo}').setAttribute('{name}', '{wert}')")
+                bilder.append(bild(wo))
+            self.assertNotEqual(*bilder, wo)
+
     def test_monate_kurz(self) -> None:
         for lang, kurz in (("3. März 2025, 09:00", "3. März 2025, 09:00"), ("3. September, 09:00", "3. Sept., 09:00"),
                            ("Heute, 14:02", "Heute, 14:02"), ("1. Mai, 09:00", "1. Mai, 09:00")):

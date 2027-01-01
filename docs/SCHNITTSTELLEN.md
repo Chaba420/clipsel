@@ -30,14 +30,26 @@ Bis `Ablauf` die Sprache stellt, gilt Deutsch, also auch in Tests. Bei einem Wec
 
 ## Clip (dict aus `bibliothek.py`)
 
-`{pfad, name, dauer (s), zeit (Unix), wann ("Heute, 14:02"), bytes, adresse (file://), bild (file:// oder null), stern, einzeln, ton}`
+`{pfad, name, dauer (s), zeit (Unix), wann ("Heute, 14:02"), bytes, adresse (file://), bild (file:// oder null), stern, einzeln, ton, fps}`
 
-`einzeln` ist true, wenn der Clip Computerton und Mikrofon auch einzeln enthält (siehe „Einzelne Tonspuren“).
+`einzeln` ist true, wenn der Clip Computerton und Mikrofon auch einzeln enthält (siehe „Einzelne Tonspuren“). `fps` sind die Bilder je Sekunde, bei wechselnder Bildrate im Mittel, oder null: Die Datei nennt
+sie nicht, oder der Clip wurde zuletzt von einer Fassung ohne dieses Feld gelesen. Dann holt `welle` sie nach.
 
 `uebersicht(ordner)` startet nie FFmpeg: Es gibt die Clips mit bekannter Dauer zurück und dazu die noch ungelesenen Dateien. `Ablauf.lade_clips`
 schickt das Bekannte sofort, liest den Rest Datei für Datei im Thread der Bibliothek (ein neuer Clip kommt immer dazwischen) und schickt etwa jede
-Sekunde einen Zwischenstand. Dauern stehen in `vorschau.json` neben dem Vorschauordner, unter Prüfsummen statt Namen: eine Zahl für einen Clip mit Ton, `[Dauer, true]` bei `einzeln`, `[Dauer, false]` ohne Tonspur. Fehlende Vorschaubilder
+Sekunde einen Zwischenstand. Dauern stehen in `vorschau.json` neben dem Vorschauordner, unter Prüfsummen statt Namen: eine Zahl für einen Clip mit Ton, `[Dauer, true]` bei `einzeln`, `[Dauer, false]` ohne Tonspur. Die Bildraten stehen daneben unter `fps`, ältere Fassungen überlesen das. Fehlende Vorschaubilder
 entstehen in einem eigenen Thread, sobald die Seite darum bittet; nur ein neuer Clip bekommt seines sofort.
+
+## Tonwelle (`welle.py`)
+
+```python
+class Tonwelle:
+    def brich_ab(self, warte: bool = True) -> int   # beendet, was läuft, danach ist die Datei frei (ohne `warte` erst gleich); ergibt die Nummer für den nächsten Auftrag
+    def rechne(self, nummer: int, pfad: Path, dauer: float) -> Optional[list[int]]   # nie im Hauptthread; None: abgebrochen, leer: kein Ton
+```
+
+Höchstens 2000 Spitzenwerte von 0 bis 100, gleichmäßig über die Länge des Clips, aus der ersten Tonspur. FFmpeg rechnet sie selbst aus (`astats`) und nennt je Block
+nur Zeit und Spitze. Lücken im Ton füllt es nicht mit Stille, denn die hielte es im Arbeitsspeicher. Umbenennen und Löschen brechen ab, weil Windows die Datei sonst sperrt.
 
 ## Sterne (`sterne.py`)
 
@@ -160,6 +172,8 @@ class Auftrag:
     stimmen: Optional[tuple[int, int]] = None   # Computerton und Mikrofon je 0 bis 150, ersetzt lautstaerke; nur bei Clips mit einzelnen Tonspuren
     quellen: tuple[Path, ...] = ()     # 2 bis 100 Clips in dieser Folge zu einem MP4; daneben zählen nur Ordner, Stamm, Qualität, Größe und Wasserzeichen
     wasserzeichen: bool = False        # „made with Clipsel“ unten links; nur in Videos, die groß genug sind, dann wird nie nur kopiert
+    eigen: tuple[tuple[float, int, Optional[tuple[float, float, float]]], ...] = ()   # je Stück Tempo aus TEMPO, Lautstärke 0 bis 150 in Fünferschritten, Zoom (x, y, Faktor) oder None; leer oder so viele wie stuecke (ohne stuecke eines)
+    texte: tuple[ebenen.Text, ...] = ()   # fertig gemalte Texte über dem Bild, Zeiten in der Quelle; gilt auch für `halte_fest` (dort ohne Zeiten), Tonformate übergehen sie
     mit_egal: bool = True              # nur für den Satz, wenn die Höchstgröße nicht reicht: Gibt es dort die Wahl „Egal“?
 
 def lies(pfad: Path) -> Optional[dict]   # {art: "video"/"ton", dauer (s), breite, hoehe, ton: bool, video_codec, ton_codec}; None = nicht lesbar
@@ -188,6 +202,13 @@ Bei mehreren Stücken oder einem anderen Tempo baut `_fuege` die Filter davor (`
 Filter des Formats. Jedes Bild und jeder Abtastwert bekommt seine neue Zeit ausgerechnet, Bild und Ton getrennt. Ein Stück beginnt mit dem Bild,
 das dort schon zu sehen war (`_sichtbar_seit`), der Ton blendet an jeder Schnittstelle 5 ms aus und ein. Lücken über 10 Sekunden überspringt eine
 eigene Eingabe, höchstens vier. `laenge` ist überall die Länge des Ergebnisses. Kopiert wird dann nie.
+
+`eigen` geht immer durch `_fuege` und zählt zusätzlich zu `tempo` und `lautstaerke` (malgenommen, das Tempo also 0,25 bis 4). Die Bildrate richtet sich
+nach dem schnellsten Stück. Jedes Stück bekommt eigenes `atempo`, über 2 und unter 0,5 mehrere hintereinander. `atempo` gibt den Ton zu früh aus und behält
+am Ende etwas für sich, deshalb nimmt `_tonstueck` vorn `_ATEMPO_FRUEH` × Tempo und hinten `_ATEMPO_KURZ` mehr aus der Quelle und schneidet danach auf die
+genaue Länge. Den Zoom macht `_vergroessert` mit `zoompan` gleich nach dem Ausschnitt, vor Text und Wasserzeichen; das Maß bleibt. x und y (0 bis 1) nennen
+den Punkt, der beim Zoomen stehen bleibt, wie `transform-origin` in der Vorschau: 0 ist der linke oder obere Rand, 1 der rechte oder untere. Gewechselt wird
+nach Bildnummern, gerundet wie `fps`. Bei `halte_fest` zählt nur der Zoom des ersten Eintrags.
 
 Auch `blende` geht durch `_fuege`: Eine feste Bildrate sorgt dafür, dass selbst ein stehendes Bild blendet. Den Ton blendet das Ende von `vor_ton`, das Bild
 der letzte Filter in `_bildfilter`, weil erst dort die Bildrate des Ergebnisses feststeht. Das erste und das letzte Bild sind ganz schwarz.
@@ -238,6 +259,21 @@ def filter_dazu(eingabe, breite, hoehe, rgb=False) -> str     # gehört ohne Kom
 steht dann immer etwas in `vor_video`. `_bildfilter` setzt das Zeichen ein, sobald das Maß des Ergebnisses feststeht, vor der Blende. Beim Zusammenfügen
 macht das `verbinden.bildfilter`, mit Höchstgröße erst `_begrenze`. `zeichneZeichen` in `bearbeiten.js` rechnet für die Vorschau dasselbe wie `lage`.
 
+## Text im Bild (`ebenen.py`)
+
+```python
+MEISTE, GROESSTES, LAENGSTE_SEITE = 8, 1 << 20, 4096          # Texte je Clip, Bytes je PNG, Bildpunkte; dieselben Zahlen in ui/ebenen.js
+class Text: bild: bytes; x, y, breite: float; von, bis: float # PNG, linke obere Ecke und Breite als Anteil am fertigen Bild, Sekunden
+def lies(roh) -> Optional[tuple[Text, ...]]                   # aus der Nachricht der Seite; None: etwas daran stimmt nicht
+def im_ergebnis(texte, stuecke: [(von, bis, tempo), …]) -> tuple[Text, ...]   # Zeiten der Quelle in die des Ergebnisses
+def eingabe(datei) -> list[str]                               # Optionen für FFmpeg
+def filter_dazu(texte, erste, breite, hoehe, rgb=False, matrix="", immer=False) -> str   # wie in wasserzeichen.py; `erste`: Nummer der ersten Eingabe
+```
+
+Die Seite malt, Python prüft und legt darüber. `_mit_texten` schreibt die PNG in einen eigenen Ordner `.….teil` neben dem Ergebnis, hängt sie als Eingaben an und
+löscht ihn in jedem Fall wieder; er gehört nur dem eigenen Konto. Ein PNG muss aus genau einem Bild bestehen und wird nie höher gezogen als das Video. `_bildfilter` setzt sie in das fertige, schon verkleinerte Bild ein, unter dem Wasserzeichen und vor der Blende. Ein Auftrag mit Text
+geht immer durch `_fuege`, denn in einem stehenden Bild kämen und gingen Texte sonst erst mit dem nächsten.
+
 ## Einzelne Tonspuren (`tonspuren.py`)
 
 ```python
@@ -249,6 +285,7 @@ def sind_einzeln(namen: Sequence[Collection[str]]) -> bool    # die Namen jeder 
 Sind `ton` und `mikrofon` beide an (`aufnahme.einzelspuren`), schreibt FFmpeg drei Tonspuren: vorn die
 fertige Mischung, dahinter Computerton und Mikrofon. `aufnahme.tonteil` baut sie für beide Systeme aus demselben Mischer mit verschiedenen
 Gewichten, deshalb haben sie auf den Abtastwert dieselben Zeiten. Ein Ton allein gibt eine Spur; wer einen Ton ein- oder ausschaltet, wechselt `tonart` und Sorte.
+Mit der Einstellung `rauschfilter` bekommt `tonteil` in `rein` einen Filter für das Mikrofon, der seine Verzögerung selbst ausgleicht. Beide Systeme holen ihn aus `aufnahme.mikrofonfilter`, das vorher probiert, ob er geht. Umschalten braucht ein neues FFmpeg (`_ARTFELDER` im Motor), die Sorte bleibt gleich.
 `zusammenfuegen` zählt die Spuren im ersten Stück (`zaehle_ton`), also auch bei einer geretteten Aufnahme, und gibt ihnen Namen.
 
 Der Umwandler nimmt immer nur die erste Spur, es sei denn, `stimmen` steht im Auftrag: Dann mischt `_tonquelle` die beiden anderen neu und begrenzt
@@ -303,15 +340,39 @@ Der Stand aus `melde` enthält außer dem, was die Seite bekommt, `gewarnt` und,
 
 Unter 5 GB kommt einmal eine Meldung, auch über einen Neustart hinweg. Erst wenn wieder mehr als 8 GB frei waren, zählt ein neuer Engpass. Gelöscht wird nie etwas.
 
-## Suche nach Updates (`update.py`, nur Linux)
+## Suche nach Updates (`update.py`, `windows/netz.py`)
 
 | Aufruf | Wirkung |
 |---|---|
-| `suche(adresse=API, frist=FRIST) -> (zustand, version)` | eine GET-Anfrage mit `User-Agent: Clipsel` und `Accept`, sonst nichts; `zustand` wie in `stand.update`. Wartet höchstens `frist` Sekunden, also nie im Hauptthread. Liest höchstens `GROESSE` Bytes, folgt Weiterleitungen nur auf https und nimmt aus der Antwort nur `tag_name` (`vX.Y.Z` oder `X.Y.Z`) |
+| `suche(adresse=API, frist=FRIST) -> (zustand, version)` | eine GET-Anfrage mit `User-Agent: Clipsel` und `Accept`, sonst nichts; `zustand` wie in `stand.update`. Wartet höchstens `frist` Sekunden, also nie im Hauptthread. Liest höchstens `GROESSE` Bytes, folgt Weiterleitungen nur auf https und nimmt aus der Antwort nur `tag_name` (`vX.Y.Z` oder `X.Y.Z`), unter Windows dazu die Namen in `assets` |
 | `oeffne_seite() -> bool` | öffnet `SEITE` im Browser des Systems |
-| `MOEGLICH` | falsch unter Windows: keine Zeile, beide Nachrichten tun nichts |
+| `FUER_WINDOWS` | Namen der Dateien für Windows. Hat eine neuere Version keine davon, ist der Zustand dort `woanders` |
+| `netz.hole(adresse, kopf, frist, groesse) -> (status, inhalt)` | dieselbe Anfrage mit WinHTTP; nur `update.py` ruft es. Wirft `TimeoutError`, `ValueError` bei Unverständlichem und sonst `OSError` |
 
 Nur `Ablauf.nachricht` ruft die Suche, auf `update_suchen`. `update.py` ist die einzige Datei mit Internetadressen, `make check` lässt nur deren zwei Zeilen zu.
+
+## Deinstallieren (`deinstallieren.py`, `windows/deinstallieren.py`)
+
+Unter Linux, nur aus dem .deb:
+
+| | |
+|---|---|
+| `BEFEHL` | der einzige Befehl, fest und mit ganzen Pfaden; nichts von der Seite gelangt hinein |
+| `moeglich() -> bool` | nur, wenn dieses Programm in `ORT` liegt: Aus einem bloß entpackten Paket träfe der Befehl das installierte. Nie mit `CLIPSEL_ORDNER` |
+| `entferne() -> str` | wartet auf Passwort und apt, also nie im Hauptthread: „weg“, „abgebrochen“, „verboten“, „fehlt“ (kein `pkexec`) oder „gescheitert“. „weg“ heißt, dass es die Programmdateien nicht mehr gibt; der Rückgabewert von apt entscheidet das nicht |
+| `ungespeichert(puffer) -> {(zeit, art): {Ordner}}` | Clips und Aufnahmen, deren Marken noch im Puffer liegen |
+| `raeume_zwischendaten(clipordner, klein)`, `raeume_einstellungen(clipordner) -> bool` | erst nach „weg“ |
+| `Deinstallation(ablauf)` | führt `stand.deinstallieren`; `Programm` reicht ihr alle Nachrichten der Seite weiter |
+
+Unter Windows, nur nach `Clipsel-Setup.exe`:
+
+| | |
+|---|---|
+| `moeglich() -> bool` | nur, wenn die Registrierung den eigenen Ordner nennt und `Deinstallieren.exe` darin liegt. Nie mit `CLIPSEL_ORDNER` |
+| `oeffne() -> bool` | startet `Deinstallieren.exe` ohne Angaben, nie im Hauptthread |
+| `Deinstallation(ablauf)` | dieselbe Rückfrage, in `frage` mit `setup: true`; danach gleich wieder `bereit` oder `fehler` ohne `befehl`. Gelöscht wird nichts, `einstellungen` gilt hier nicht |
+
+`Ablauf.beende(zuletzt)` ruft `zuletzt` im Thread des Beendens, wenn Motor, Umwandler und Bibliothek nichts mehr schreiben; es ruft selbst `verlasse`.
 
 ## Clips verwalten (`verwalten.py`, `papierkorb.py`)
 
@@ -352,8 +413,11 @@ Seite → Python, `App.senden(typ, daten)`:
 | `beenden` | – (der Nutzer will beenden: Läuft oder wartet ein Auftrag, kommt erst `stand.beenden`, sonst endet das Programm sofort. Signale, Abmelden und das Installationsprogramm rufen `Ablauf.beende` und fragen nie) |
 | `info` | – (die „Einstellungen“ gehen auf: Python sammelt die Angaben und schickt `stand.info`) |
 | `info_kopieren` | – (die gesammelten Angaben als Text in die Zwischenablage; was darin steht, bestimmt nur Python, `info.py`) |
-| `update_suchen` | – (der Klick auf „Nach Updates suchen“, nur unter Linux: der einzige Anlass für eine Verbindung; läuft schon eine Suche, passiert nichts) |
+| `update_suchen` | – (der Klick auf „Nach Updates suchen“: der einzige Anlass für eine Verbindung; läuft schon eine Suche, passiert nichts) |
 | `update_seite` | – (die Download-Seite im Browser öffnen; die Adresse steht fest in `update.py`) |
+| `deinstallieren` | – (der Klick auf „Clipsel deinstallieren“, nur in der installierten Fassung; Antwort ist `stand.deinstallieren` mit `frage`. Überall sonst passiert nichts) |
+| `deinstallieren_doch` | `{einstellungen}` (true: auch Einstellungen und Sterne löschen, nur unter Linux; gilt nur, solange die Frage steht. Kam inzwischen ein Auftrag dazu, kommt zuerst die Frage noch einmal) |
+| `deinstallieren_nicht` | – (schließt die Frage oder die Meldung) |
 | `beenden_doch`, `beenden_nicht` | – (Antwort auf `stand.beenden`; `beenden_doch` gilt nur, solange die Frage steht) |
 | `pause` | `{an}` |
 | `kopieren` | `{pfad}` |
@@ -369,8 +433,8 @@ Seite → Python, `App.senden(typ, daten)`:
 | `zum_umwandeln` | `{pfad}` (ein Clip kommt auf die Liste) |
 | `umwandeln` | `{format, qualitaet, groesse, ids}` (`groesse` in MB, 0 = egal; `ids`: die Dateien, die der Knopf meint. Solange passende noch nicht fertig sind, nur diese, sonst alle mit anderem Ziel. Wartende, laufende und Ton bei einem Videoformat lässt Python aus) |
 | `datei_abbrechen`, `datei_weg` | `{id}` |
-| `schneiden` | `{pfad, anfang, ende, ausschnitt, lautstaerke, format, groesse, kopieren}` (Zahlen in Sekunden, `kopieren`: Ergebnis in die Zwischenablage). Nur wenn benutzt: `stuecke` `[[von, bis], …]`, 2 bis 20, geordnet, zwischen `anfang` und `ende`; `tempo` 0.5, 1.5 oder 2; `lage` 0 bis 1 (Ort des Ausschnitts, 0.5 ist die Mitte); `blende` true; `computer` und `mikrofon` je 0 bis 150, nur bei Clips mit `einzeln`, dann zählen sie statt `lautstaerke` |
-| `standbild` | `{pfad, zeit, ausschnitt}` (das Bild, das bei `zeit` zu sehen ist, als PNG in den Clip-Ordner; Antwort ist ein Toast). `lage` wie bei `schneiden`, nur wenn benutzt |
+| `schneiden` | `{pfad, anfang, ende, ausschnitt, lautstaerke, format, groesse, kopieren}` (Zahlen in Sekunden, `kopieren`: Ergebnis in die Zwischenablage). Nur wenn benutzt: `stuecke` `[[von, bis], …]`, 2 bis 20, geordnet, zwischen `anfang` und `ende`; `tempo` 0.5, 1.5 oder 2; `lage` 0 bis 1 (Ort des Ausschnitts, 0.5 ist die Mitte); `blende` true; `computer` und `mikrofon` je 0 bis 150, nur bei Clips mit `einzeln`, dann zählen sie statt `lautstaerke`; `eigen` `[[tempo, laut, zoom], …]`, genauso viele wie `stuecke`, die dann immer dabei sind, auch nur eines: `tempo` 0.5, 1, 1.5 oder 2, `laut` 0 bis 150 in Fünferschritten, `zoom` null oder `[x, y, Faktor]` mit x und y 0 bis 1 und Faktor über 1 bis 4. Nachbarn ohne Lücke werden nur eins, wenn ihr `eigen` gleich ist; `texte`, höchstens 8 `{bild, x, y, b, von, bis}`: PNG in Base64 (höchstens 1 MB und 4096 × 4096), linke obere Ecke und Breite als Anteil am fertigen Bild, Zeiten in Sekunden des Originals |
+| `standbild` | `{pfad, zeit, ausschnitt}` (das Bild, das bei `zeit` zu sehen ist, als PNG in den Clip-Ordner; Antwort ist ein Toast). `lage` wie bei `schneiden` und `zoom` wie dort in `eigen`, nur wenn benutzt; `texte` wie bei `schneiden`, nur die dort sichtbaren |
 | `schnitt_abbrechen` | – |
 | `umbenennen` | `{pfad, name}` (Name ohne Endung, die Endung bleibt; Antwort ist `umbenannt`) |
 | `stern` | `{pfad, an}` (die Seite zeigt ihn sofort; Antwort ist `stern`, oder ein Toast und die neue Clip-Liste) |
@@ -379,11 +443,12 @@ Seite → Python, `App.senden(typ, daten)`:
 | `ziehen` | `{pfade}` (1 bis 5000; der Nutzer zieht diese Clips gerade aus der Liste. Was kein Clip aus dem Clip-Ordner ist, bleibt außen vor. Antwort ist in jedem Fall `gezogen`) |
 | `zusammenfuegen` | `{pfade, groesse}` (2 bis 100 verschiedene Clips in der gewünschten Folge, `groesse` in MB, 0 = egal; der Fortschritt kommt als `verbund`) |
 | `zusammenfuegen_abbrechen` | – |
+| `welle` | `{pfad}` (der Editor hat diesen Clip geöffnet; Antwort ist `welle`. Ein neuer Clip bricht den vorigen ab; was kein Clip aus dem Clip-Ordner ist, bekommt keine Antwort) |
 | `vorschau` | `{pfade}` (alle gerade sichtbaren Clips ohne Bild; ersetzt die vorige Bitte) |
 
 Auf `bereit` bekommt die Seite den ganzen Stand, auch `zustand` und `platz`; das gilt ebenso nach jedem Neuladen. Eine offene `tasten_pause` endet damit.
 
-Fehlt die Datei zu einem `pfad` (im Dateimanager gelöscht), kommt statt der üblichen Antwort der Toast „Diesen Clip gibt es nicht mehr.“ und die neue Clip-Liste, bei `umbenennen` davor `umbenannt` mit `clip: null`. Dasselbe gilt, wenn sie erst während der Arbeit verschwindet. Fehlt nur das Laufwerk des Clip-Ordners, heißt es „Dein Clip-Ordner ist gerade nicht erreichbar.“ (nur `stern` liest auch dann die Liste neu).
+Fehlt die Datei zu einem `pfad` (im Dateimanager gelöscht), kommt statt der üblichen Antwort der Toast „Diesen Clip gibt es nicht mehr.“ und die neue Clip-Liste, bei `umbenennen` davor `umbenannt` mit `clip: null`. Dasselbe gilt, wenn sie erst während der Arbeit verschwindet. Fehlt nur das Laufwerk des Clip-Ordners, heißt es „Dein Clip-Ordner ist gerade nicht erreichbar.“ und die Liste bleibt stehen, denn eine leere nähme der Seite jeden gemerkten Schnitt (auf `stern` folgt dann `stern` mit dem alten Wert).
 
 Öffnet der Nutzer das geschlossene Fenster wieder, schickt `Hauptfenster` selbst `gezeigt` ohne Felder, und die Liste wird neu gelesen; eine Überwachung des Ordners gibt es nicht. Die Seite darf diesen Typ nicht senden.
 
@@ -402,6 +467,7 @@ Python → Seite:
 | `gehe` | `{seite}`: `clips`, `umwandeln` oder `einstellungen` |
 | `gezogen` | – (der Zug ist zu Ende, wie auch immer, oder hat gar nicht begonnen; ist die Maustaste dann noch unten, zählt ihr Loslassen nicht als Klick) |
 | `vorschau` | `{pfad, bild}` (Bild fertig; null, wenn es keines gibt) |
+| `welle` | `{pfad, werte}` (Tonwelle, siehe oben; leer: kein Ton oder nicht zu lesen. In der Seite das Ereignis `welle` am `document`) |
 | `stern` | `{pfad, an}` (gespeichert) |
 | `umbenannt` | `{pfad, clip}` (`pfad` ist der alte, `clip` der Clip unter dem neuen Namen oder null, wenn es nicht ging; den Grund nennt ein Toast) |
 | `pegel` | `{wert}` (Mikrofon, 0 bis 100, höchstens zehnmal je Sekunde und nur bei Änderung; in der Seite das Ereignis `pegel` am `document`) |
@@ -419,12 +485,14 @@ Python → Seite:
 | `beenden` | null oder `[Satz]`: die Rückfrage vor dem Beenden mit dem, was noch gespeichert wird; null schließt sie |
 | `klein` | „Klein kopieren“: null oder `{pfad, name, zustand, anteil, text}`. `fertig` heißt, dass noch jemand auf „Kopieren“ klicken muss (wieder `klein_kopieren`); lag nichts dazwischen, kommt gleich null und ein Toast |
 | `info` | null oder `{version, bereit}` für „Angaben kopieren“ unten in den Einstellungen: die Version sofort, `bereit`, sobald die Angaben zum Kopieren da sind |
-| `update` | null (unter Windows, die Seite zeigt dann nichts davon) oder `{zustand, version}` zur Suche nach Updates: `bereit` (noch nicht gesucht), `sucht`, `aktuell`, `neu` (nur dann steht in `version` eine Nummer), `leer` (noch nichts veröffentlicht), `offline`, `stumm` (GitHub antwortet nicht oder unverständlich) |
+| `update` | null (noch keine Auskunft, die Seite zeigt dann nichts davon) oder `{zustand, version}` zur Suche nach Updates: `bereit` (noch nicht gesucht), `sucht`, `aktuell`, `neu` und `woanders` (neuer, aber ohne Datei für Windows; nur bei diesen beiden steht in `version` eine Nummer), `leer` (noch nichts veröffentlicht), `offline`, `stumm` (GitHub antwortet nicht oder unverständlich) |
+| `deinstallieren` | null (nicht die installierte Fassung, die Seite zeigt dann nichts davon) oder `{zustand}`: `bereit`, `frage` mit `unfertig` (`[Satz]`, was sonst nicht fertig wird) und `saetze` (`[Satz]`, was noch zu sagen ist), dazu unter Windows `setup: true` (kein Haken, kein Passwort, danach fragt das Deinstallationsprogramm), `laeuft` (das System fragt nach dem Passwort, oder apt arbeitet), `weg` (gleich endet das Programm), `fehler` mit `text` und unter Linux `befehl` zum Selbermachen |
 | `autostart` | true, false oder null; null heißt nicht verfügbar (Windows aus dem Quelltext, Probe) und blendet die Zeile aus |
 | `menue` | wie `autostart`, unter Windows und aus dem .deb immer null. Ist es nicht null, heißt der Schalter darüber „Beim Anmelden starten“ |
 | `paket` | true nur aus dem .deb, kommt vor `menue`: Der Schalter heißt dann auch ohne `menue` „Beim Anmelden starten“ |
 | `platz` | null oder `{frei, wenig, puffer_frei}`: freie Bytes beim Clip-Ordner (null: nicht zu erfahren), ob das wenig ist, und die freien Bytes beim Puffer, wenn sie auf einem anderen Datenträger knapp sind |
 | `mikrofone` | `[{id, name}]` der angeschlossenen Mikrofone oder null, wenn sie nicht gelesen sind oder sich nicht lesen lassen |
+| `rauschfilter` | ob „Störgeräusche unterdrücken“ hier geht: true, oder false, dann sagt die Seite es unter dem Schalter. Kommt jedes Mal nach `mikrofone`; vorher fehlt der Schalter |
 
 In `dateien`, `schnitt`, `verbund` und `klein` ist `zustand` eines von `bereit`, `wartet`, `laeuft`, `fertig`, `fehler` und `abgebrochen`, `text` ein Satz in der gewählten Sprache oder "". Fertige Ergebnisse darf die Seite mit `kopieren` in die Zwischenablage legen lassen.
 
@@ -439,6 +507,7 @@ In der Seite:
 | `App.toast(text)` | zeigt eine Meldung |
 | `App.waehleTaste(name)` | öffnet die Einstellungen und wartet dort gleich auf die neue Taste; `einstellungen.js` hört dafür auf das Ereignis `taste` am `document` |
 | `App.gehe("clips" \| "bearbeiten" \| "umwandeln" \| "einstellungen")` | wechselt die Seite (Ereignis `seite` am `document`) |
+| `App.neueAnsicht()` | sagt, dass gerade etwas anderes erschienen ist; der zweite Klick eines Doppelklicks an derselben Stelle gilt dann nicht (`gehe` ruft es selbst) |
 | `App.fange(element)` | gibt ihm den Fokus, aber nur, wenn er sonst verloren wäre (sein Element ist verschwunden oder gesperrt) |
 | `App.bearbeite(pfad)` | öffnet den Clip zum Bearbeiten (Empfänger: `App.beiBearbeiten(f)`) |
 | `App.zumUmwandeln(pfad)` | legt ihn auf die Umwandeln-Liste und wechselt dorthin |
@@ -447,6 +516,10 @@ In der Seite:
 | `App.clipleiste` (`clipleiste.js`) | baut Suche, Sortierung, den Filter „Nur Sterne“ (zu sehen ab dem ersten Stern, sein Platz ist immer frei) und die Knöpfe der Auswahl; bei wenigen Clips steht „Auswählen“ in der Titelzeile |
 | `App.klein` (`klein.js`) | `kopiere(pfad)` und `hinweis()` für die Knöpfe; die schwebende Zeile mit dem Fortschritt führt es selbst |
 | `App.verbinden` (`verbinden.js`) | baut den Dialog zum Zusammenfügen und die Zeile mit dem Fortschritt |
+
+`window.Editor` (`bearbeiten.js`) verbindet den Editor mit `zeitleiste.js`, `stueck.js` und `ebenen.js`. `haken` nimmt Funktionen auf: `zeichnen()` nach jeder Änderung, `zeit(sekunden)`, sooft der Zeiger wandert, `senden(stuecke)` ergibt weitere Felder für `schneiden`, `zu()` gibt beim Schließen die Datei frei. `wahl` rechnet in Zehntelsekunden mit Bruchteilen, `schiebe` rundet eine Grenze auf ganze Millisekunden.
+
+In der Zeitleiste rechnet alles in Prozent von `.spur`; zum Zoomen wird nur `.blatt` breiter. Maßstab, Bilder und Tonwelle entstehen für den sichtbaren Teil und eine Fensterbreite daneben, denn keine Zeichenfläche darf 64 Fenster breit sein. Der Helfer für den Bildstreifen öffnet die Datei erst nach 250 ms Ruhe und gibt sie danach wieder frei.
 
 Karten und Auswahl selbst führt `clips.js`. Ein halb getippter neuer Name übersteht jeden Seitenwechsel: Schließt die Ansicht des Clips, zieht das Feld auf seine Karte um, und öffnet sie sich, wieder zurück.
 
@@ -490,9 +563,10 @@ class Strom:                                     # gehört dem Motor-Thread
     def nimm_besseren(self) -> bool                        # nur außerhalb einer Aufnahme fragen; True: neu starten, ein besserer Encoder oder der Ton geht wieder
     def hoerbar(self, e) -> Mapping                        # e ohne den Ton, den es gerade nicht gibt (Windows: e, dort kommt Stille)
     def ton_weg(self) -> bool                              # eben brach eine Tonquelle ab oder das Mikrofon ist abgezogen: neu starten (Windows: nie)
-    def neuer_ausfall(self) -> str                         # gleich nach `starte`: Satz, wenn es ohne Mikrofon auskommen musste (Windows: "")
+    def neuer_ausfall(self) -> str                         # nach `starte` und in jeder Runde: Satz, wenn das Mikrofon fehlt, je Ausfall einmal (Windows: nach `AUSFALL_NACH`)
     def nach_computeruhr(self, begonnen) -> bool           # stempelt FFmpeg gerade mit der Uhr, die sich umstellen lässt?
     def gesperrt(self) -> bool                             # Sperrbildschirm oder UAC-Abfrage: jetzt nichts starten
+    def umgeschaltet(self, meldung) -> bool                # sagt FFmpeg damit, dass Windows ihm den Bildschirm wegnahm? (Linux: nie)
     def bild_ruht(self, flaeche, begonnen) -> bool         # es kommt nichts, weil sich nichts bewegt; begonnen: es gab schon ein Bild
     def sorte(self) -> str                                 # Encoder des laufenden FFmpeg: Nur Gleiches passt in eine Datei
     def von_vorn(self) -> None                             # neue Einstellungen

@@ -1,7 +1,9 @@
 """Randfälle der Einstellungen und Tastennamen, alles in eigenen temporären Ordnern."""
+import errno
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from typing import Any
@@ -68,6 +70,21 @@ class Laden(unittest.TestCase):
             e = Einstellungen(self.datei)
         self.assertEqual((e["laenge"], e.hinweis), (60, None))
         self.assertTrue(self.datei.is_file())
+
+    @unittest.skipUnless(os.name == "nt", "Linux sperrt Dateien nicht")
+    def test_wirklich_gesperrt(self) -> None:
+        """Python nennt beim Öffnen einer belegten Datei keinen `winerror`, anders als beim Umbenennen oder Löschen."""
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.CreateFileW.restype = ctypes.c_void_p
+        self.datei.write_text('{"laenge": 60}', "utf-8")
+        griff = ctypes.c_void_p(kernel32.CreateFileW(str(self.datei), 0x80000000, 0, None, 3, 0, None))  # GENERIC_READ, niemand sonst, OPEN_EXISTING
+        self.assertNotEqual(griff.value, ctypes.c_void_p(-1).value)
+        uhr = threading.Timer(0.5, kernel32.CloseHandle, (griff,))
+        uhr.start()
+        self.addCleanup(uhr.join)
+        e = Einstellungen(self.datei)
+        self.assertEqual((e["laenge"], e.hinweis), (60, None))
 
     def test_ordner_statt_datei_bleibt_liegen(self) -> None:
         self.datei.mkdir()
@@ -163,6 +180,32 @@ class Speichern(unittest.TestCase):
         self.assertEqual(e["bereich"], [0, 0, 320, 180])
         self.assertEqual([p.name for p in (self.ordner / "neu").iterdir()], ["e.json"])
 
+    def test_erst_auf_der_platte_dann_ersetzt(self) -> None:
+        """Sonst kann nach einem Stromausfall eine leere Datei dastehen."""
+        e = Einstellungen(self.ordner / "e.json")
+        ablauf, replace = [], os.replace
+        with mock.patch(self.SICHERT, side_effect=lambda nr: ablauf.append("gesichert")), \
+                mock.patch.object(os, "replace", side_effect=lambda a, b: (ablauf.append("replace"), replace(a, b))):
+            self.assertTrue(e.setze("laenge", 60))
+        self.assertEqual(ablauf, ["gesichert", "replace"])
+        self.assertTrue(e.setze("laenge", 120))  # und ohne Attrappe
+        self.assertEqual(Einstellungen(e.datei)["laenge"], 120)
+
+    SICHERT = "clipping.windows.win32.sichere_griff" if os.name == "nt" else "os.fsync"
+
+    def test_laufwerk_ohne_fsync(self) -> None:
+        """Manche Netzlaufwerke und FUSE lehnen es ab. Dort muss das bloße Schreiben genügen, sonst wäre nach dem Beenden alles vergessen."""
+        e = Einstellungen(self.ordner / "e.json")
+        unbekannt = OSError(errno.EBADF, "kenne ich nicht") if os.name == "nt" else OSError(errno.EINVAL, "kenne ich nicht")  # so nennt es Python
+        with mock.patch("os.fsync", side_effect=unbekannt), mock.patch(self.SICHERT, side_effect=OSError(errno.EINVAL, "kenne ich nicht", None, 1)):
+            self.assertTrue(e.setze("laenge", 60))
+        self.assertIsNone(e.hinweis)
+        self.assertEqual(Einstellungen(e.datei)["laenge"], 60)
+        with mock.patch(self.SICHERT, side_effect=OSError(errno.EIO, "kaputt", None, 1117)):  # ein Schreibfehler lässt die alte Datei stehen
+            self.assertTrue(e.setze("laenge", 120))
+        self.assertEqual(e.hinweis, NICHT_GESPEICHERT)
+        self.assertEqual(Einstellungen(e.datei)["laenge"], 60)
+
     def test_nicht_speicherbar_wirft_nicht(self) -> None:
         sperre = self.ordner / "datei"
         sperre.write_text("x", "utf-8")
@@ -204,7 +247,7 @@ class Speichern(unittest.TestCase):
             "0.4.0": {"sprache": "en", "platz_gewarnt": True, "willkommen_gezeigt": False},
             "0.5.0": {"taste_bild": "Druck"}, "0.6.0": {"laenge2": 300, "taste_clip2": "Alt+F10"},
             "0.7.0": {"ordner_gesehen": [str(self.ordner / "Clips ä b"), "1a2b"]},
-            "0.8.0": {"klein_groesse": 50, "mitschneiden": "vollbild"}, "0.11.0": {"wasserzeichen": True}}
+            "0.8.0": {"klein_groesse": 50, "mitschneiden": "vollbild"}, "0.11.0": {"wasserzeichen": True}, "0.14.0": {"rauschfilter": True}}
         datei, bisher = self.ordner / "alt.json", {}
         for fassung, neu in fassungen.items():
             bisher |= neu

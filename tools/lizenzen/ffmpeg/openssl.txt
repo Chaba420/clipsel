@@ -1,4 +1,4 @@
-[https://github.com/openssl/openssl.git, Stand d3c1b1169b35, Datei LICENSE.txt]
+[https://github.com/openssl/openssl.git, Stand openssl-3.6., Datei LICENSE.txt]
 
                                  Apache License
                            Version 2.0, January 2004

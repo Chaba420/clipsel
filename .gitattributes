@@ -1,0 +1,2 @@
+# Git lässt die Zeilenenden, wie sie sind: Sonst ergäbe derselbe Stand unter Windows ein anderes Paket, und Prüfsummen passten nicht.
+* -text

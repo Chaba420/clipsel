@@ -4,9 +4,11 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Callable, Optional
 
 # Unter Windows bekäme jedes FFmpeg sonst ein eigenes schwarzes Fenster, mitten im Spiel.
 OHNE_FENSTER: dict[str, int] = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
@@ -47,6 +49,24 @@ def beende_hart(prozess: "subprocess.Popen[bytes]") -> None:
     except subprocess.TimeoutExpired:
         _log.error("FFmpeg (%d) lässt sich nicht beenden", prozess.pid)
         _unbeendbar.append(prozess)
+
+
+def probiere(befehl: list[str], geduld: float, optionen: "dict[str, int]" = OHNE_FENSTER,
+             binde: "Optional[Callable[[subprocess.Popen[bytes]], None]]" = None) -> "subprocess.CompletedProcess[bytes]":
+    """Für Proben, die ein kaputter Grafiktreiber festhalten kann; `stderr` sind die Meldungen. Dauert es länger als `geduld` Sekunden, kommt
+    `TimeoutExpired`. `subprocess.run` wartet danach ohne Grenze auf das Ende des Prozesses: Hängt er im Treiber, stünde hier auch Clipsel
+    für immer, nähme nichts mehr auf und ließe sich nicht beenden. `binde` bekommt den Prozess gleich nach dem Start."""
+    with tempfile.TemporaryFile() as meldungen:  # keine Pipe: Auch ihr Ende käme erst mit dem des Prozesses
+        prozess = subprocess.Popen(befehl, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=meldungen, **optionen)
+        try:
+            if binde:
+                binde(prozess)
+            code = prozess.wait(geduld)
+        except subprocess.TimeoutExpired:
+            beende_hart(prozess)
+            raise
+        meldungen.seek(0)
+        return subprocess.CompletedProcess(befehl, code, None, meldungen.read())
 
 
 class Meldungen:

@@ -4,9 +4,12 @@ Ohne Windows prüfbar. Gezählt wird in Bildern zu 1/60 s: Nummer n heißt, dass
 """
 from __future__ import annotations
 
+import cmath
+import math
+import statistics
 from collections import Counter
 from dataclasses import dataclass, field
-from itertools import groupby
+from itertools import accumulate, groupby
 from typing import Optional, Sequence
 
 ZELLEN = 16  # zwölf für die Nummer, vier als Prüfsumme: Ein zufälliger Hintergrund geht so kaum als Prüffeld durch
@@ -161,3 +164,32 @@ def werte_aus(nummern: Sequence[Optional[int]], malen: Malen, anlauf: int = 0) -
                 f.stillstaende.append((stelle / RATE, lang - 1, vorlage))
         stelle += lang
     return f
+
+
+def tonabstand(werte: Sequence[int], blitze: Sequence[float], frequenz: float, dauer: float, rate: int = 48000, weit: float = 0.5) -> Optional[float]:
+    """So viele Sekunden nach den Blitzen kommt der Piepton; None, wenn er nicht sicher zu finden ist.
+
+    Gesucht wird nur seine Tonhöhe, und zwar mit demselben Abstand zu mehreren Blitzen: Nebenher kann Musik laufen oder jemand reden.
+    """
+    block, rand, pause = rate // 1000, 0.3, 50  # gerechnet wird in Millisekunden
+    lang, spanne = round(dauer * 1000), round(weit * 1000)
+    verlaeufe = []
+    for blitz in blitze:
+        ab = round((blitz - weit - rand) * 1000)
+        bis = ab + 2 * spanne + round(2 * rand * 1000) + lang
+        if ab < 0 or bis * block > len(werte):
+            continue
+        dreh = -2j * math.pi * frequenz / rate
+        summen = [0j, *accumulate(sum(werte[i] * cmath.exp(dreh * i) for i in range(ms * block, (ms + 1) * block)) for ms in range(ab, bis))]
+
+        def staerke(von: int, ende: int) -> float:
+            return abs(summen[ende] - summen[von]) / ((ende - von) * block)
+        anfang = round(rand * 1000)
+        verlaeufe.append([staerke(t, t + lang) - (staerke(t - pause, t) + staerke(t + lang, t + lang + pause)) / 2
+                          for t in range(anfang, anfang + 2 * spanne + 1)])
+    if len(verlaeufe) < 2:
+        return None
+    gemeinsam = [statistics.median_low(v) for v in zip(*verlaeufe)]
+    bester = max(range(len(gemeinsam)), key=gemeinsam.__getitem__)
+    sonst = [v for i, v in enumerate(gemeinsam) if abs(i - bester) > lang]
+    return (bester - spanne) / 1000 if gemeinsam[bester] > max(20.0, 2 * max(sonst, default=0.0)) else None

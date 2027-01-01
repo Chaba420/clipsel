@@ -1,4 +1,4 @@
-[https://github.com/Netflix/vmaf.git, Stand f85a853692a8, Datei LICENSE]
+[https://github.com/Netflix/vmaf.git, Stand 159f2da61118, Datei LICENSE]
 
 LICENSE - BSD+Patent
 SPDX short identifier: BSD-2-Clause-Patent

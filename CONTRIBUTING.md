@@ -12,7 +12,7 @@ Issues sind öffentlich. Lies Protokolle und Berichte vor dem Einfügen durch un
 
 ## Auf anderen Rechnern testen
 
-Gerade läuft die Beta für Linux. Besonders wertvoll sind Rückmeldungen aus echten Spielen, von Rechnern mit AMD- oder Intel-Grafik, mit mehreren Bildschirmen, mit Mikrofon und von verschiedenen Oberflächen wie Cinnamon, Xfce oder KDE (jeweils mit X11). Schreib auch, wenn alles klappt, und nenne dabei System, Oberfläche und Grafikkarte.
+Clipsel ist eine Beta für Windows und Linux. Besonders wertvoll sind Rückmeldungen aus echten Spielen, von Rechnern mit AMD- oder Intel-Grafik, mit mehreren Bildschirmen und mit Mikrofon. Unter Windows fehlen noch Erfahrungen mit Windows 10 und HDR-Bildschirmen, unter Linux mit verschiedenen Oberflächen wie Cinnamon, Xfce oder KDE (jeweils mit X11). Schreib auch, wenn alles klappt, und nenne dabei System, Oberfläche und Grafikkarte. Unter Windows hilft auch der Selbsttest: im Startmenü „Clipsel Selbsttest“, in der ZIP-Fassung „Selbsttest.cmd“. Er schreibt einen Bericht ohne Bildinhalte.
 
 ## Etwas vorschlagen
 
@@ -36,4 +36,4 @@ Diese Regeln gelten immer:
 
 ## Lizenz
 
-Clipsel steht unter der [GPL-3.0](LICENSE). Mit einem Pull Request erklärst du dich einverstanden, dass dein Beitrag unter derselben Lizenz veröffentlicht wird. Fremder Code ist nur möglich, wenn seine Lizenz dazu passt. Nenne dann bitte die Quelle.
+Clipsel steht unter der [GPL-3.0](LICENSE). Mit einem Pull Request erklärst du dich einverstanden, dass dein Beitrag unter derselben Lizenz veröffentlicht wird, mit der zusätzlichen Erlaubnis für zwei Teile von Microsoft, die in der [README](README.md#mitmachen-und-lizenz) steht. Fremder Code ist nur möglich, wenn seine Lizenz dazu passt. Nenne dann bitte die Quelle.

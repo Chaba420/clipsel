@@ -235,6 +235,14 @@ class Zugquelle(MitLebenden):
             self.assertEqual(q.rufe(4, [w.DWORD], 1), ziehen.USEDEFAULTCURSORS)
             objekt.frei()
 
+    def test_lange_nach_dem_loslassen(self):
+        """Ein Dialog hielt OLE auf, und jetzt erst erfährt es vom Loslassen: Abgelegt würde, wo die Maus inzwischen ist."""
+        for spaet, erwartet in ((False, ziehen.DROP), (True, ziehen.CANCEL)):
+            objekt = ziehen.zugquelle(zu_spaet=lambda: spaet)
+            with mock.patch.object(ziehen, "_gedrueckt", lambda: False), mock.patch.object(ziehen, "_esc", lambda: False):
+                self.assertEqual(Com(objekt.zeiger).rufe(3, [w.BOOL, w.DWORD], 0, 0), erwartet)
+            objekt.frei()
+
     def test_vertauschte_maustasten(self):
         gefragt = []
         for vertauscht, erwartet in ((0, 1), (1, 2)):
@@ -559,6 +567,7 @@ class AusEchterSeite(MitEmpfaenger):
             {"pfad": f"C:\\Clips\\{i}.mp4", "name": f"Clip {i}", "dauer": 9, "zeit": 9 - i, "wann": "Heute", "bytes": 9, "adresse": "", "bild": ""} for i in range(3)]})
         self.assertTrue(self.warte(lambda: "bereit" in self.erhalten, 30), "die Seite hat sich nicht gemeldet")
         self.f.zeige()
+        self.f._stelle(0, 0, 1000, 740)  # auf großen Bildschirmen läge es sonst in der Mitte, unter dem Empfänger
         self.lasse(1.5)
         x, y, vergroesserung = self.js("(() => { const r = document.querySelector('.karte .vorschau').getBoundingClientRect();"
                                        " window.klicks = window.bewegt = 0; document.addEventListener('click', () => klicks++, true);"

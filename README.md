@@ -2,13 +2,15 @@
 
 <a href="https://github.com/Chaba420/clipsel/releases/latest"><img src="bilder/kopf.png" alt="Clipsel: Der beste Moment ist schon vorbei? Clipsel hat ihn noch. Ein Rennspiel bei Sonnenuntergang, darunter ein Filmstreifen: Älteres wird gelöscht, die letzten 30 Sekunden werden mit Alt + F9 dein Clip."></a>
 
-<h3>Kostenloses Clipping-Programm für Linux</h3>
+<h3>Kostenloses Clipping-Programm für Windows und Linux</h3>
 
 Kein Konto, keine Werbung, kein Hochladen. Deine Clips bleiben auf deinem PC.
 
-<a href="https://github.com/Chaba420/clipsel/releases/download/v0.13.1/clipsel_0.13.1_all.deb"><img src="bilder/laden.png" alt="Für Linux herunterladen" width="260"></a>
+<a href="https://github.com/Chaba420/clipsel/releases/download/v0.15.0/clipsel_0.15.0_all.deb"><img src="bilder/laden.png" alt="Für Linux herunterladen" width="260"></a>
 
-Beta für Debian, Ubuntu und verwandte Systeme mit X11<br>
+<a href="https://github.com/Chaba420/clipsel/releases/download/v0.15.0/Clipsel-Setup.exe"><b>⬇ Für Windows herunterladen</b></a>
+
+Beta für Windows 10 und 11 und für Debian, Ubuntu und verwandte Systeme mit X11<br>
 <a href="#installieren">So installierst du es</a> &nbsp;&nbsp; <a href="README.en.md">Read this in English</a>
 
 </div>
@@ -31,9 +33,9 @@ Ansehen, umbenennen, mit einem Stern markieren oder direkt in den Chat ziehen.
 
 ## Nur der gute Teil
 
-Schneide Anfang und Ende ab, nimm Langweiliges aus der Mitte und mach daraus Hochkant, Quadrat oder ein GIF. Das Original bleibt immer erhalten.
+Anfang und Ende setzen, Teile herausnehmen, Text ins Bild schreiben und den besten Moment in Zeitlupe zeigen. Das Original bleibt immer erhalten.
 
-<img src="bilder/bearbeiten.png" alt="Seite „Bearbeiten“: Vorschau, Bildstreifen, Regler für Anfang und Ende, daneben Ausschnitt, zwei Tonregler, Tempo, Format und Größe">
+<img src="bilder/bearbeiten.png" alt="Seite „Bearbeiten“: großes Bild mit eingefügtem Text, rechts die Einstellungen in Reitern, unten Werkzeuge und die Zeitleiste mit Bildern und Tonwelle">
 
 ## Klein genug für Discord
 
@@ -58,10 +60,12 @@ Schneide Anfang und Ende ab, nimm Langweiliges aus der Mitte und mach daraus Hoc
 
 **Bearbeiten**
 
-- **Kürzen:** Anfang und Ende auf die Zehntelsekunde setzen und langweilige Teile aus der Mitte herausnehmen.
+- **Kürzen:** Anfang und Ende setzen und langweilige Teile aus der Mitte herausnehmen. Die Zeitleiste zeigt Bilder und Ton, mit Strg + Mausrad zoomst du hinein und schneidest aufs Bild genau.
+- **Text:** Direkt ins Bild schreiben, auch mehrzeilig und mit Emoji, und mit der Maus verschieben.
+- **Einzelne Stücke:** Nach dem Teilen machst du jedes Stück langsamer, schneller, leiser oder zoomst hinein.
 - **Zuschneiden:** Quadrat, Hochkant (9:16) oder Klassisch (4:3). Den Ausschnitt ziehst du dorthin, wo etwas passiert.
 - **Ton anpassen:** Lautstärke von 0 bis 150 Prozent. Hat das Mikrofon eine eigene Tonspur, stellst du deine Stimme und den Computerton getrennt ein.
-- **Und mehr:** Tempo von 0,5× bis 2×, weich ein- und ausblenden, ein Bild als PNG speichern, mehrere Clips zusammenfügen.
+- **Und mehr:** Weich ein- und ausblenden, ein Bild als PNG speichern, mehrere Clips zusammenfügen.
 - **Wasserzeichen:** Auf Wunsch steht unten links klein „made with Clipsel“ in deinen fertigen Videos. Ab Werk ist es aus.
 
 Das Original bleibt immer erhalten.
@@ -125,9 +129,9 @@ Auch beim Bearbeiten und Umwandeln in MP4, MKV, WebM und MOV kannst du eine Grö
 | anfangs nicht belegt | „Zweiter Clip“: speichert eine andere Länge, zum Beispiel die letzten 2 Minuten. |
 | anfangs nicht belegt | „Bild speichern“: legt das aktuelle Bild als PNG in den Clip-Ordner. |
 
-Die Tasten gelten überall, auch wenn ein anderes Programm im Vordergrund ist. Du änderst sie in den Einstellungen, die beiden unbelegten unter „Mehr“. F-Tasten, Druck, Pause und Rollen gehen allein, alle anderen brauchen Strg, Alt oder die Super-Taste dazu.
+Die Tasten gelten überall, auch wenn ein anderes Programm im Vordergrund ist. Du änderst sie in den Einstellungen, die beiden unbelegten unter „Mehr“. F-Tasten, Druck, Pause und Rollen gehen allein, alle anderen brauchen Strg, Alt oder die Windows-Taste dazu (unter Linux heißt sie Super-Taste). F12 geht unter Windows nicht, das hält Windows selbst frei. Auch Tasten wie Strg + C kannst du nicht wählen, denn die brauchen andere Programme.
 
-Manche Oberflächen benutzen Alt + F9 schon selbst. Ist deine Clip-Taste belegt, steht über den Clips „Andere Taste wählen“. Ein Klick darauf genügt, dann drückst du die neue.
+Manche Oberflächen benutzen Alt + F9 schon selbst, unter Windows auch das Overlay von NVIDIA. Ist deine Clip-Taste belegt, steht über den Clips „Andere Taste wählen“. Ein Klick darauf genügt, dann drückst du die neue.
 
 </details>
 
@@ -135,20 +139,32 @@ Manche Oberflächen benutzen Alt + F9 schon selbst. Ist deine Clip-Taste belegt,
 
 Clipsel ist eine **Beta**: Es funktioniert, ist aber noch nicht auf vielen Rechnern ausprobiert.
 
+### Windows
+
+Du brauchst Windows 10 oder 11 mit 64 Bit und die „WebView2 Runtime“ von Microsoft. Sie gehört normalerweise zu Windows. Fehlt sie, sagt Clipsel das beim Start.
+
+1. Lade [Clipsel-Setup.exe](https://github.com/Chaba420/clipsel/releases/download/v0.15.0/Clipsel-Setup.exe) herunter und starte sie. Administratorrechte braucht sie nicht.
+2. Windows zeigt „Der Computer wurde durch Windows geschützt“, denn Clipsel ist nicht signiert, und Windows kennt den Herausgeber nicht. Wenn du die Datei von hier geladen hast und ihr vertraust, klicke auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“.
+3. Starte Clipsel aus dem Startmenü.
+
+Ob die Datei die richtige ist, zeigt die Prüfsumme: `Get-FileHash Clipsel-Setup.exe` in PowerShell muss dieselbe Zahl nennen wie `SHA256SUMS.txt` auf der [Download-Seite](https://github.com/Chaba420/clipsel/releases/latest). Blockt „Smart App Control“ das Programm ganz, läuft Clipsel auf diesem PC nicht. Schalte den Schutz dafür nicht ab.
+
+Ohne Installation geht es mit `Clipsel-Windows.zip` von der Download-Seite: ganz entpacken und „Clipsel starten.cmd“ doppelt anklicken. Auch davor kann Windows warnen.
+
+### Linux
+
 Du brauchst Linux mit einer **X11**-Sitzung. Wayland geht noch nicht. Welche Sitzung du hast, zeigt `echo $XDG_SESSION_TYPE` im Terminal: Dort muss `x11` stehen. Ubuntu ab 25.10 bietet mit GNOME keine X11-Sitzung mehr an, dort läuft Clipsel nicht.
 
-1. Lade [clipsel_0.13.1_all.deb](https://github.com/Chaba420/clipsel/releases/download/v0.13.1/clipsel_0.13.1_all.deb) herunter. Alle Versionen stehen auf der [Download-Seite](https://github.com/Chaba420/clipsel/releases/latest).
+1. Lade [clipsel_0.15.0_all.deb](https://github.com/Chaba420/clipsel/releases/download/v0.15.0/clipsel_0.15.0_all.deb) herunter. Alle Versionen stehen auf der [Download-Seite](https://github.com/Chaba420/clipsel/releases/latest).
 2. Öffne ein Terminal im Ordner mit der Datei und gib ein:
 
    ```sh
-   sudo apt install ./clipsel_0.13.1_all.deb
+   sudo apt install ./clipsel_0.15.0_all.deb
    ```
 
 3. Starte Clipsel aus dem Anwendungsmenü.
 
 `apt` holt FFmpeg und die anderen nötigen Programme gleich mit. Das Paket ist für Debian, Ubuntu und verwandte Systeme gedacht.
-
-**Windows** kommt später. Dafür gibt es noch keinen Download.
 
 <details>
 <summary><b>Was schon ausprobiert ist und was nicht</b></summary>
@@ -158,10 +174,12 @@ Du brauchst Linux mit einer **X11**-Sitzung. Wayland geht noch nicht. Welche Sit
 |---|---|
 | Linux mit X11 und NVIDIA-Karte | Auf einem Desktop ausprobiert. |
 | In einem echten Spiel | Minecraft in 2560 × 1440 mit 30 Bildern pro Sekunde: flüssig. Andere Spiele noch nicht. |
-| Zwei Bildschirme, Cinnamon | Noch nicht ausprobiert. |
+| Windows 11 mit NVIDIA-Karte | Auf einem PC mit zwei Bildschirmen ausprobiert. |
+| Windows 10, HDR-Bildschirme | Noch nicht ausprobiert. |
+| Linux mit zwei Bildschirmen, Cinnamon | Noch nicht ausprobiert. |
 | AMD- oder Intel-Grafik | Noch nie ausprobiert. Unter Linux kodiert dann der Prozessor, das kostet mehr Leistung. |
 | Linux mit Wayland | Wird nicht unterstützt. |
-| Das `.deb`-Paket | Neu. Auf wenigen Rechnern installiert. |
+| Das `.deb`-Paket | Neu. Ältere Versionen sind auf wenigen Rechnern installiert, 0.15.0 ist bisher nur automatisch getestet. |
 
 Du benutzt Clipsel auf einem anderen Rechner? Dann hilft eine [kurze Rückmeldung](https://github.com/Chaba420/clipsel/issues) sehr, auch wenn alles klappt.
 
@@ -220,7 +238,7 @@ Das Paket baust du mit `python3 tools/linux_paket.py ZIEL`. Mehr steht in [docs/
 <summary><b>Wie bekomme ich eine neue Version?</b></summary>
 <br>
 
-Klicke in den Einstellungen auf „Nach Updates suchen“. Automatische Updates gibt es nicht. Lade die neue `.deb`-Datei von der Download-Seite und installiere sie wie beim ersten Mal. Danach beendest du Clipsel und startest es neu. Deine Clips und Einstellungen bleiben. Beim Start aus dem Quelltext holst du die neue Version im Ordner von Clipsel mit `git pull`.
+Klicke in den Einstellungen auf „Nach Updates suchen“. Automatische Updates gibt es nicht. Lade die neue Datei von der Download-Seite und installiere sie wie beim ersten Mal. Unter Windows beendet das Setup ein laufendes Clipsel selbst, unter Linux beendest du es danach und startest es neu. Benutzt du die ZIP-Datei, beende Clipsel, lösche den alten Ordner und entpacke die neue an dieselbe Stelle. Deine Clips und Einstellungen bleiben. Beim Start aus dem Quelltext holst du die neue Version im Ordner von Clipsel mit `git pull`.
 
 </details>
 
@@ -238,7 +256,7 @@ Im Ordner `Clips` in deinem Videos-Ordner. In der Übersicht öffnet „Ordner �
 <summary><b>Wie beende ich Clipsel?</b></summary>
 <br>
 
-Schließt du das Fenster, läuft Clipsel im Hintergrund weiter. Ganz beenden kannst du es in den Einstellungen mit „Clipsel beenden“.
+Schließt du das Fenster, läuft Clipsel im Hintergrund weiter. Ganz beenden kannst du es in den Einstellungen mit „Clipsel beenden“, unter Windows auch mit einem Rechtsklick auf das Symbol neben der Uhr.
 
 </details>
 
@@ -256,7 +274,11 @@ Gleich nach dem Start ist der Puffer noch nicht voll. Er beginnt auch von vorn, 
 <summary><b>Wie entferne ich Clipsel?</b></summary>
 <br>
 
-Schalte zuerst „Beim Anmelden starten“ aus und beende Clipsel. Dann gib `sudo apt remove clipsel` ein. Beim Start aus dem Quelltext löschst du den Ordner. Deine Clips bleiben erhalten, ebenso die Einstellungen in `~/.config/clipsel` und die Zwischendaten in `~/.cache/clipsel`.
+Klicke in den Einstellungen unten bei „Programm“ auf „Clipsel deinstallieren“.
+
+**Windows:** Das geht auch in den Windows-Einstellungen unter „Apps“. Clips, Einstellungen und Zwischendaten bleiben liegen, die letzten beiden in `%APPDATA%\clipsel` und `%LOCALAPPDATA%\clipsel`. Hast du die ZIP-Datei benutzt, schalte in den Einstellungen „Mit Windows starten“ aus, beende Clipsel und lösche den entpackten Ordner.
+
+**Linux:** Dein System fragt nach dem Passwort, danach räumt Clipsel seine Zwischendaten weg und beendet sich. Deine Clips bleiben erhalten, ebenso Einstellungen und Sterne, außer du setzt dort den Haken. Im Terminal geht es mit `sudo apt remove clipsel`; dann bleiben auch die Zwischendaten in `~/.cache/clipsel` liegen. Beim Start aus dem Quelltext löschst du den Ordner.
 
 </details>
 
@@ -268,6 +290,12 @@ Fehlerberichte, Ideen und Verbesserungen sind willkommen. Wie du anfängst, steh
 Clipsel steht unter der [GNU General Public License, Version 3](LICENSE). Du darfst es benutzen, weitergeben und verändern, solange du die Bedingungen dieser Lizenz einhältst.
 
 Das Linux-Paket enthält keine fremden Programme. FFmpeg, GTK, WebKitGTK und Xlib kommen aus deinem System.
+
+Im Windows-Paket liegen unter anderem FFmpeg, Python und der WebView2 Loader. Ihre Lizenzen und woher die Quelltexte kommen, steht im Paket im Ordner `lizenzen`.
+
+Zwei Teile darin gibt es nur ohne Quelltext: die Laufzeit von Visual C++ und den WebView2 Loader, beide von Microsoft. Damit auch andere Clipsel zusammen mit ihnen weitergeben dürfen, gilt zusätzlich zur GPL diese Erlaubnis:
+
+> Additional permission under GNU GPL version 3 section 7: If you modify this Program, or any covered work, by linking or combining it with the Microsoft Visual C++ Runtime or the Microsoft WebView2 Loader (or a modified version of either), containing parts covered by the terms of their licenses, the licensors of this Program grant you additional permission to convey the resulting work.
 
 Copyright © 2026–2027 Chaba420. Clipsel kommt ohne jede Gewährleistung, siehe Abschnitte 15 und 16 der Lizenz. Namen wie Discord, Minecraft, NVIDIA und Windows gehören ihren Inhabern. Clipsel hat mit ihnen nichts zu tun.
 

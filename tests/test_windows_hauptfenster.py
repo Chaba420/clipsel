@@ -35,6 +35,9 @@ if sys.platform == "win32":
     _ShowWindow = funktion(_user32, "ShowWindow", w.BOOL, w.HWND, ctypes.c_int)
     _FindWindowW = funktion(_user32, "FindWindowW", w.HWND, w.LPCWSTR, w.LPCWSTR)
 
+    _FindWindowExW = funktion(_user32, "FindWindowExW", w.HWND, w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR)
+    _GetWindowThreadProcessId = funktion(_user32, "GetWindowThreadProcessId", w.DWORD, w.HWND, ctypes.POINTER(w.DWORD))
+
 KOPF = Path(os.environ.get("CLIPSEL_WEBVIEW2_H", r"WebView2.h"))
 _schleife = None
 
@@ -226,6 +229,16 @@ class Rechnen(unittest.TestCase):
         self.assertTrue(webview.gleiche_adresse("file:///C:/A%20%C3%A4/index.html", "file:///c:/a%20%c3%a4/index.html"))
         self.assertFalse(webview.gleiche_adresse("file:///C:/a/index.html", "file:///C:/a/index.html#x"))
         self.assertFalse(webview.gleiche_adresse("https://example.org/", hauptfenster.SEITE.as_uri()))
+
+
+def eigene_fenster(klasse):
+    """Nur die dieses Prozesses: Vielleicht läuft daneben das Clipsel des Nutzers."""
+    gefunden, hwnd, prozess = [], None, w.DWORD()
+    while hwnd := _FindWindowExW(None, hwnd, klasse, None):
+        _GetWindowThreadProcessId(hwnd, ctypes.byref(prozess))
+        if prozess.value == os.getpid():
+            gefunden.append(hwnd)
+    return gefunden
 
 
 @unittest.skipUnless(sys.platform == "win32" and KOPF.is_file(), "nur Windows mit WebView2.h")
@@ -479,8 +492,10 @@ class MitAttrappe(unittest.TestCase):
         self.f._merke_lage()
         _ShowWindow(self.f.hwnd, 3)
         _SendMessageW(self.f.hwnd, 0x0010, 0, 0)
-        x, y, breite, hoehe = next(s for s in malen.schirme() if s.haupt).ganz
-        self.f._stelle(x + breite - 8, y - 8, breite + 16, hoehe + 16)  # war rechts daneben maximiert
+        schirme = malen.schirme()
+        x, y, breite, hoehe = next(s for s in schirme if s.haupt).ganz
+        rechts = max(s.ganz[0] + s.ganz[2] for s in schirme)
+        self.f._stelle(rechts - 8, y - 8, breite + 16, hoehe + 16)  # war rechts neben allen maximiert
         self.assertTrue(hauptfenster._IsZoomed(self.f.hwnd))
         self.f.zeige()
         self.assertTrue(hauptfenster._IsZoomed(self.f.hwnd))
@@ -595,7 +610,7 @@ class OhneLaufzeit(unittest.TestCase):
         with mock.patch.dict(os.environ, CLIPSEL_WEBVIEW2_LOADER=r"C:\gibt\es\nicht.dll"):
             with self.assertRaises(webview.WebView2Fehlt):
                 hauptfenster.Hauptfenster(schleife(), lambda *_: None)
-        self.assertFalse(_FindWindowW(hauptfenster.Hauptfenster.KLASSE, None))
+        self.assertFalse(eigene_fenster(hauptfenster.Hauptfenster.KLASSE))
 
     @unittest.skipUnless(os.path.isfile(os.environ.get("CLIPSEL_WEBVIEW2_LOADER", "")), "kein Lader angegeben")
     def test_echter_lader_ohne_laufzeit(self):
@@ -639,6 +654,8 @@ class Dialoge(unittest.TestCase):
             start.assert_not_called()
             self.assertTrue(dialoge.oeffne_ordner(tempfile.gettempdir()))
             self.assertEqual(start.call_args[0][1], "explore")
+            # ein Programm, das damit erst startet, hielte sonst den Ordner von Clipsel fest
+            self.assertEqual(start.call_args[0][4], os.environ["SystemRoot"])
 
 
 def _laufzeit_da():

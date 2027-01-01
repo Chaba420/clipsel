@@ -48,10 +48,13 @@ ANLEITUNG = Satz("Bereich mit der Maus aufziehen. Esc oder Rechtsklick bricht ab
 HOECHSTENS = 60  # Sekunden; danach schließt sich die Bereichswahl von selbst, damit niemand in ihrem Vollbild festhängt
 VERSUCHE = 20  # so oft holt sich die Bereichswahl Maus und Tastatur, alle 0,1 s
 
+MIKROFON_FEHLT = Satz("Das Mikrofon ist gerade nicht erreichbar. Clipsel nimmt so lange ohne es auf und versucht es von selbst wieder.")
+
 # Nachrichten der Seite: je Typ die erwarteten Felder mit ihrer Art
 _FELDER: dict[str, dict[str, Any]] = {
     "bereit": {}, "clip": {}, "aufnahme": {}, "ordner_oeffnen": {}, "ordner_waehlen": {}, "bereich_waehlen": {}, "beenden": {},
     "beenden_doch": {}, "beenden_nicht": {}, "info": {}, "info_kopieren": {}, "update_suchen": {}, "update_seite": {},
+    "deinstallieren": {}, "deinstallieren_doch": {"einstellungen": bool}, "deinstallieren_nicht": {},
     "pause": {"an": bool}, "kopieren": {"pfad": str}, "klein_kopieren": {"pfad": str}, "klein_abbrechen": {},
     "setze": {"name": str, "wert": object}, "tasten_pause": {"an": bool},
     "autostart": {"an": bool}, "menue": {"an": bool}, "einstellungen_offen": {"an": bool},
@@ -59,7 +62,7 @@ _FELDER: dict[str, dict[str, Any]] = {
     "datei_abbrechen": {"id": str}, "datei_weg": {"id": str}, "schnitt_abbrechen": {},
     "umbenennen": {"pfad": str, "name": str}, "loeschen": {"pfad": str},
     "loeschen_mehrere": {"pfade": PFADE}, "kopieren_mehrere": {"pfade": PFADE}, "umwandeln_mehrere": {"pfade": PFADE},
-    "ziehen": {"pfade": PFADE}, "vorschau": {"pfade": PFADE}, "stern": {"pfad": str, "an": bool},
+    "ziehen": {"pfade": PFADE}, "vorschau": {"pfade": PFADE}, "stern": {"pfad": str, "an": bool}, "welle": {"pfad": str},
     "zusammenfuegen": {"pfade": PFADE, "groesse": ZAHL}, "zusammenfuegen_abbrechen": {},
     "schneiden": {"pfad": str, "anfang": ZAHL, "ende": ZAHL, "ausschnitt": str, "lautstaerke": ZAHL, "format": str,
                   "groesse": ZAHL, "kopieren": bool},
@@ -67,8 +70,8 @@ _FELDER: dict[str, dict[str, Any]] = {
 }
 # Felder, die fehlen dürfen
 _DAZU: dict[str, dict[str, Any]] = {"schneiden": {"stuecke": STUECKE, "tempo": ZAHL, "lage": ZAHL, "blende": bool,
-                                                  "computer": ZAHL, "mikrofon": ZAHL},
-                                    "standbild": {"lage": ZAHL}}
+                                                  "computer": ZAHL, "mikrofon": ZAHL, "eigen": list, "texte": list},
+                                    "standbild": {"lage": ZAHL, "zoom": list, "texte": list}}
 
 
 # Einstellungen, die nur das Programm selbst setzt. Der Clip-Ordner kommt aus dem Ordnerdialog: Was darin liegt, darf die Seite löschen

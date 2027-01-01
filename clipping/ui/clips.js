@@ -107,6 +107,7 @@
     if (offen === null) return;
     offen = null;
     angehalten = null;
+    App.neueAnsicht();
     lasseLos();
     ansicht.hidden = true;
     uebersicht.hidden = false;
@@ -121,6 +122,7 @@
     behalteGetipptes();
     beendeWahl();
     if (offen === null) rollen = window.scrollY;
+    App.neueAnsicht();
     offen = pfad;
     betitle(c.name);
     stoerung.hidden = true;
@@ -216,6 +218,7 @@
     if (!gefragt) return;
     const { fokus } = gefragt;
     gefragt = null;
+    App.neueAnsicht();
     frage.close();
     if (fokus) fokus.focus({ preventScroll: true });
   };
@@ -225,6 +228,7 @@
     beendeUmbenennen();
     gefragt = { pfade, fokus: document.activeElement };
     fuelleFrage();
+    App.neueAnsicht();
     frage.showModal();
     frageJa.focus();
   };
@@ -735,8 +739,11 @@
     const karte = karten.get(offen) || [...karten.values()].find((k) => k.el.contains(document.activeElement));
     const tippt = umbenennung && umbenennung.huelle.contains(document.activeElement);
     if (karte) zuletzt = karte;
+    const sah = offen !== null;
+    if (sah) App.rolleClips(rollen);  // gerollt war die Übersicht, nicht der offene Clip
     schliesse();
     if (e.detail !== 'clips') return;
+    if (sah) window.scrollTo(0, rollen);
     if (tippt && umbenennung) umbenennung.feld.focus({ preventScroll: true });
     if (zuletzt && zuletzt.el.isConnected && !zuletzt.el.hidden) App.fange(umbenennung && umbenennung.el === zuletzt.el ? umbenennung.feld : zuletzt.knopf);
     zuletzt = null;

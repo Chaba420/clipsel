@@ -275,6 +275,14 @@ class Ordnung(unittest.TestCase):
         self.js("App.gehe('clips')")
         self.assertEqual(self.js("scrollY"), 700)
 
+    def test_rollt_zum_angesehenen_clip_zurueck(self) -> None:
+        """Auch wenn man aus dem offenen Clip heraus zum Bearbeiten geht oder oben auf „Clips“ klickt."""
+        self.breite(900, 650)
+        for folge in ("App.bearbeite('/c/9.mp4'); App.gehe('clips')", "document.querySelector('nav [data-seite=clips]').click()"):
+            self.js("window.scrollTo(0, 700)")
+            self.js(f"document.querySelectorAll('.karte .vorschau')[9].click(); {folge}")
+            self.assertEqual(self.js("scrollY"), 700, folge)
+
     def test_umbenannt_und_nicht_mehr_gesucht(self) -> None:
         self.suche("roblox")
         self.js("document.querySelectorAll('.karte:not([hidden]) .vorschau')[0].focus()")

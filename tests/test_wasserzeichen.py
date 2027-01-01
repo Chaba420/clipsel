@@ -99,7 +99,7 @@ class ImBild(Gemessen):
                 self.u._nvenc = karte
                 self.pruefe(self.wandle(format, grau(), groesse=10, wasserzeichen=True))
         rauschen = self.t / "rauschen.mp4"
-        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=2,noise=alls=60:allf=t", *X264, rauschen)
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=8,noise=alls=60:allf=t", *X264, rauschen)  # so lang, dass schon der erste Plan kleiner ist
         filter_ = []
         echt = wasserzeichen.filter_dazu
         with mock.patch.object(umwandler, "GROESSE", (0, 1)), \

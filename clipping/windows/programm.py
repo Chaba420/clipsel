@@ -21,6 +21,7 @@ from . import autostart, dialoge, papierkorb, taskleiste
 from .anzeige import Anzeige
 from .bereich import waehle_bereich
 from .clipfenster import Clipfenster
+from .deinstallieren import Deinstallation
 from .hauptfenster import Hauptfenster, WebView2Fehlt
 from .leiste import Leiste
 from .schleife import WM_CLOSE, Schleife
@@ -68,6 +69,7 @@ class Programm(Ablauf):
     def __init__(self, schleife: Hauptschleife) -> None:
         self.schleife = schleife
         super().__init__()
+        self.deinstallation = Deinstallation(self)
 
     def im_hauptthread(self, f: Callable[..., None], *werte: Any) -> None:
         self.schleife.im_hauptthread(f, *werte)
@@ -97,6 +99,14 @@ class Programm(Ablauf):
         if art == "zustand":
             self.leiste.setze(daten)
         super().ereignis(art, daten)
+
+    def nachricht(self, typ: str, daten: dict[str, Any]) -> None:
+        super().nachricht(typ, daten)
+        self.deinstallation.nachricht(typ, daten)
+
+    def umgewandelt(self, art: str, daten: dict[str, Any]) -> None:
+        super().umgewandelt(art, daten)
+        self.deinstallation.auftrag_neu()
 
     def autostart(self) -> Optional[bool]:
         return autostart.stand()
@@ -228,11 +238,11 @@ def starte() -> int:
     except WebView2Fehlt:
         _log.exception("WebView2 fehlt")
         dialoge.meldung(t("Auf diesem Computer fehlt die „WebView2 Runtime“ von Microsoft. Sie gehört sonst zu Windows 10 und 11. "
-                          "Bitte sie von der Microsoft-Seite installieren und das Programm neu starten."))
+                          "Bitte installiere sie von der Microsoft-Seite und starte Clipsel neu."))
         return 1
     except Exception:
         _log.exception("Start gescheitert")
-        dialoge.meldung(t("Das Programm konnte nicht starten. Einzelheiten stehen in {datei}", datei=pfade.protokoll()))
+        dialoge.meldung(t("Clipsel konnte nicht starten. Einzelheiten stehen in {datei}", datei=pfade.protokoll()))
         return 1
     try:
         programm.starte(leise)

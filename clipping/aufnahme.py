@@ -18,7 +18,7 @@ from . import tonspuren
 from .flaeche import Flaeche
 from .gemeinsam import MIN_B, MIN_H
 from .pfade import lege_clipordner
-from .prozess import NEBENHER, OHNE_FENSTER
+from .prozess import NEBENHER, OHNE_FENSTER, probiere
 from .sprache import Satz
 
 GRENZE_BYTES = 2 * 1024 ** 3  # Obergrenze des Puffers; reicht bei „klein“ und „mittel“ auch für 5 Minuten
@@ -40,17 +40,28 @@ _log = logging.getLogger(__name__)
 def nvenc_da() -> bool:
     probe = _FF + ["-f", "lavfi", "-i", "color=s=320x240:d=0.1", "-c:v", "h264_nvenc", "-f", "null", "-"]
     try:
-        return subprocess.run(probe, capture_output=True, timeout=15, stdin=subprocess.DEVNULL, **OHNE_FENSTER).returncode == 0
+        return probiere(probe, 15).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def _hilfe() -> bytes:
+    try:
+        return subprocess.run([*_FF, "-h", "long"], capture_output=True, timeout=15, stdin=subprocess.DEVNULL, **OHNE_FENSTER).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return b""
 
 
 def isync_da() -> bool:
     """Kennt dieses FFmpeg „-isync“? 4.4 kannte es noch nicht."""
-    try:
-        return b"\n-isync " in subprocess.run([*_FF, "-h", "long"], capture_output=True, timeout=15, stdin=subprocess.DEVNULL, **OHNE_FENSTER).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+    return b"\n-isync " in _hilfe()
+
+
+def warteschlange_da() -> bool:
+    """Nimmt dieses FFmpeg „-thread_queue_size“ vor einer Eingabe an? Seit 7.0 wirkt es dort nicht mehr, und 9.1 bricht daran ab: Dort gilt
+    es nur noch für Ausgaben („on the muxer“ statt „from the demuxer“)."""
+    zeile = re.search(rb"(?m)^-thread_queue_size .*", _hilfe())
+    return zeile is None or b"demuxer" in zeile[0]
 
 
 def zielmass(flaeche: Flaeche, aufloesung: str) -> Optional[tuple[int, int]]:
@@ -66,11 +77,54 @@ def zielmass(flaeche: Flaeche, aufloesung: str) -> Optional[tuple[int, int]]:
 
 
 def bild_eingabe(flaeche: Flaeche, fps: int, anzeige: str) -> list[str]:
-    return ["-thread_queue_size", "512", "-f", "x11grab", "-framerate", str(fps), "-video_size",
+    return ["-f", "x11grab", "-framerate", str(fps), "-video_size",
             f"{flaeche.breite}x{flaeche.hoehe}", "-i", f"{anzeige}+{flaeche.x},{flaeche.y}"]
 
 
 _GRENZE = "alimiter=level=0:limit=1"  # regelt Übersteuern kurz herunter, statt es abzuschneiden
+
+
+# RNNoise als FFmpeg-Filter, das Modell erzeugt tools/rauschmodell.py
+MODELL = Path(__file__).resolve().with_name("rauschfilter.rnnn")
+
+
+def maskiere(pfad: Path) -> str:
+    """Ein Pfad als Wert in einem Filter. Der wird zweimal gelesen, erst als Ganzes, dann die Optionen für sich, und jedes Mal gelten eigene
+    Sonderzeichen."""
+    innen = re.sub(r"([\\':])", r"\\\1", str(pfad))
+    return re.sub(r"([\\'\[\],;])", r"\\\1", innen)
+
+
+def rauschfilter() -> str:
+    """Der Filter gegen Störgeräusche, für das Mikrofon allein.
+
+    Er gibt jeden Ton genau ein Häppchen von 480 Abtastwerten (10 ms) später aus, ohne es in die Zeiten zu schreiben. Deshalb fällt das erste
+    Häppchen weg, und alle Zeiten gehen um so viel zurück: Danach liegt die Stimme wieder, wo sie lag.
+
+    Er liest immer 480 Abtastwerte, auch wenn am Ende des Tons weniger übrig sind (`frame_analysis` in af_arnndn.c). Dahinter liegt fremder
+    Speicher: FFmpeg stürzte ab, oder es kamen unmögliche Werte heraus, die über den Mischer auch den Computerton verdarben. Deshalb füllt
+    `asetnsamples` das letzte Häppchen mit Stille auf. Das Umrechnen muss davor stehen, sonst fügt FFmpeg es dahinter ein, und die Häppchen
+    passen wieder nicht."""
+    return ("aformat=sample_fmts=fltp:sample_rates=48000,asetnsamples=n=480:p=1,"
+            f"arnndn=m={maskiere(MODELL)},atrim=start_sample=480,asetpts=PTS-480/SR/TB")
+
+
+def rauschfilter_da() -> bool:
+    """Kennt dieses FFmpeg den Filter, und lässt sich das Modell lesen? Sonst käme mit ihm gar keine Aufnahme zustande."""
+    probe = _FF + ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=0.05", "-af", rauschfilter(), "-f", "null", "-"]
+    try:
+        p = subprocess.run(probe, capture_output=True, timeout=5, stdin=subprocess.DEVNULL, **OHNE_FENSTER)
+    except (OSError, subprocess.TimeoutExpired) as fehler:
+        _log.warning("Der Rauschfilter antwortet nicht: %s", fehler)
+        return False
+    if p.returncode:
+        _log.warning("Der Rauschfilter geht hier nicht: %s", p.stderr.decode("utf-8", "replace").strip())
+    return p.returncode == 0
+
+
+def mikrofonfilter(e: Mapping[str, Any]) -> str:
+    """Was `tonteil` in `rein` bekommt. Geht der Rauschfilter nicht, dann lieber mit Rauschen als gar nicht."""
+    return rauschfilter() if e["mikrofon"] and e.get("rauschfilter") and rauschfilter_da() else ""
 
 
 def toneingaenge(e: Mapping[str, Any]) -> list[tuple[str, int]]:
@@ -98,9 +152,12 @@ _VORAUS = f"asetpts=PTS+{TONVORSPRUNG}/TB"
 GLEICHLAUF = f"aresample=async=1000:first_pts={round(TONVORSPRUNG * 48000)}"
 
 
-def tonteil(erste: int, laut: Sequence[int], einzeln: bool = False, grenze: str = "", gleichlauf: str = GLEICHLAUF) -> list[str]:
+def tonteil(erste: int, laut: Sequence[int], einzeln: bool = False, grenze: str = "", gleichlauf: str = GLEICHLAUF,
+            rein: str = "") -> list[str]:
     """Filter und Spuren für ein oder zwei Toneingänge ab Nummer `erste`; `laut` in Prozent, `grenze` regelt Übersteuern herunter.
-    `gleichlauf` ist leer, wenn beide Eingänge schon nach derselben Uhr zählen.
+    `gleichlauf` ist leer, wenn beide Eingänge schon nach derselben Uhr zählen. `rein` (`rauschfilter`) gilt nur dem letzten Eingang, dem
+    Mikrofon: vor der Lautstärke, damit das Modell den Pegel sieht, für den es gemacht ist, und vor dem Aufteilen, damit es einmal rechnet und
+    Mischung und einzelne Spur dasselbe bekommen. Hinter `gleichlauf` bekommt es einen Strom ohne Lücken.
 
     Der Ton hat immer sein eigenes „-filter_complex“. Im selben Graphen wie `ddagrab` hielte er das Bild an, sobald einer von zwei Eingängen
     0,2 s zurückliegt: Der ganze Graph wartet dann auf den Ton, statt das nächste Bild zu holen (`read_frames` in ffmpeg_filter.c).
@@ -113,38 +170,46 @@ def tonteil(erste: int, laut: Sequence[int], einzeln: bool = False, grenze: str 
     grenze = grenze and f",{grenze}"
     if len(laut) == 1:
         lauter = f",volume={laut[0] / 100}{grenze}" if laut[0] != 100 else ""
-        return ["-filter_complex", f"[{erste}:a]{_VORAUS}{lauter}[ton]", "-map", "[ton]"]
+        return ["-filter_complex", f"[{erste}:a]{_VORAUS}{rein and ','}{rein}{lauter}[ton]", "-map", "[ton]"]
     pc, mikrofon = (p / 100 for p in laut)
     spuren = {"ton": (pc, mikrofon), **({"computer": (pc, 0), "mikrofon": (0, mikrofon)} if einzeln else {})}
-    teile = [f"[{erste + i}:a]{_VORAUS}{gleichlauf and ','}{gleichlauf},asplit={len(spuren)}" + "".join(f"[{name}{i}]" for name in spuren) for i in range(2)]
+    teile = [",".join(filter(None, (f"[{erste + i}:a]{_VORAUS}", gleichlauf, i and rein, f"asplit={len(spuren)}"))) + "".join(f"[{name}{i}]" for name in spuren)
+             for i in range(2)]
     teile += [f"[{name}0][{name}1]amix=inputs=2:normalize=0:weights={a:g} {b:g}{grenze}[{name}]" for name, (a, b) in spuren.items()]
     return ["-filter_complex", ";".join(teile)] + [teil for name in spuren for teil in ("-map", f"[{name}]")]
 
 
 def puffer_befehl(e: Mapping[str, Any], flaeche: Flaeche, ordner: Path, nvenc: bool,
-                  bild: Optional[Sequence[str]] = None, isync: bool = False) -> list[str]:
+                  bild: Optional[Sequence[str]] = None, isync: bool = False, warteschlange: bool = True) -> list[str]:
     """Der Dauerbefehl: Bild unverändert an NVENC, Ton dazu, Ausgabe in 1-Sekunden-Stücken.
 
     Jeder Eingang beginnt für FFmpeg bei null, auch wenn der Tonserver erst später Ton liefert als x11grab das erste Bild. Um so viel
     käme der Ton zu früh: gemessen 0,07 s, solange etwas spielt, und über 1 s, wenn alles still ist. `isync` behält den Abstand."""
     fps = e["fps"]
-    befehl = _FF + list(bild or bild_eingabe(flaeche, fps, os.environ.get("DISPLAY", ":0")))
+    warte = ["-thread_queue_size", "512"] if warteschlange else []  # siehe `warteschlange_da`
+    befehl = _FF + list(bild or warte + bild_eingabe(flaeche, fps, os.environ.get("DISPLAY", ":0")))
     ton = toneingaenge(e)
     for quelle, _ in ton:
         befehl += ["-isync", "0"] if isync and not bild else []  # ein künstliches Bild zählt nicht nach derselben Uhr
-        befehl += ["-thread_queue_size", "512", "-f", "pulse", "-fragment_size", str(TON_HAEPPCHEN), "-i", quelle]
+        befehl += [*warte, "-f", "pulse", "-fragment_size", str(TON_HAEPPCHEN), "-i", quelle]
     befehl += ["-map", "0:v"]
     if ton:
-        befehl += tonteil(1, [laut for _, laut in ton], einzelspuren(e))
+        befehl += tonteil(1, [laut for _, laut in ton], einzelspuren(e), rein=mikrofonfilter(e))
     mass = zielmass(flaeche, e["aufloesung"])
-    if nvenc:
-        if mass:
-            befehl += ["-vf", f"hwupload_cuda,scale_cuda={mass[0]}:{mass[1]}"]
-        kodierer = "h264_nvenc"
-    else:
-        befehl += ["-vf", f"scale={mass[0]}:{mass[1]}"] if mass else []
-        kodierer = "libx264"
+    kodierer = "h264_nvenc" if nvenc else "libx264"
+    kette = [FARBANGABEN[kodierer]]
+    if mass:
+        kette = [*kette, f"hwupload_cuda,scale_cuda={mass[0]}:{mass[1]}"] if nvenc else [f"scale={mass[0]}:{mass[1]}", *kette]
+    befehl += ["-vf", ",".join(kette)]
     return befehl + kodieren(kodierer, fps, e.get("qualitaet", "mittel")) + stueckausgabe(ordner, bool(ton))
+
+
+# Ein Abspieler muss wissen, wie aus dem Bild des Bildschirms YUV wurde. Steht das nicht oder nur halb im Strom, raten WebView2 und andere
+# Browser nach dem Maß: ab 720 Zeilen BT.709. Gerechnet ist aber immer nach BT.601, und Orange (255, 90, 77) erschien als (255, 105, 74).
+_SRGB = "color_primaries=bt709:color_trc=iec61966-2-1"  # so kennzeichnen auch `ddagrab` und `gfxcapture` ihre Bilder
+FARBANGABEN = {
+    "h264_nvenc": f"setparams={_SRGB}",  # bekommt RGB, rechnet selbst und schreibt nur die Matrix dazu (nvenc.c)
+    "libx264": f"format=yuv420p,setparams=colorspace=bt470bg:{_SRGB}"}  # hier rechnet vorher `scale`, ohne Angabe nach BT.601
 
 
 def kodieren(kodierer: str, fps: int, qualitaet: str = "mittel") -> list[str]:

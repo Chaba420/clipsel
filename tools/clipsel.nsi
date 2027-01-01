@@ -1,10 +1,12 @@
 ; Installationsprogramm für Windows. Aufruf über tools/windows_paket.py:
-; makensis -DVERSION=0.1.0 -DKENNUNG=Clipsel.Programm -DORDNER=<fertiger Ordner> -DSYMBOL=<clipsel.ico> -DNSISTEXT=<NSIS.txt> -DZIEL=<Clipsel-Setup.exe> clipsel.nsi
+; makensis -INPUTCHARSET UTF8 -DVERSION=0.1.0 -DKENNUNG=Clipsel.Programm -DORDNER=<fertiger Ordner> -DSYMBOL=<clipsel.ico> -DNSISTEXT=<NSIS.txt> -DZIEL=<Clipsel-Setup.exe> clipsel.nsi
 ; Installiert nur für das eigene Benutzerkonto, ohne Administratorrechte.
 Unicode true
-Target amd64-unicode ; das mitgelieferte Python läuft nur auf 64-Bit-Windows
+Target x86-unicode ; nur das bringt NSIS überall mit: amd64 haben die Pakete von Linux, das für Windows nicht. Was installiert wird, ist 64 Bit
 !include MUI2.nsh
 !include LogicLib.nsh
+!include WinVer.nsh
+!include x64.nsh
 !include FileFunc.nsh
 !include Sections.nsh
 !include WordFunc.nsh
@@ -16,6 +18,7 @@ OutFile "${ZIEL}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Clipsel"
 SetCompressor /SOLID lzma
+AllowSkipFiles off ; sonst überginge „File“ mit /S, was es nicht schreiben kann, und das Setup meldete trotz halber Fassung Erfolg
 BrandingText "Clipsel ${VERSION}"
 
 !define DEINSTALLATION "Software\Microsoft\Windows\CurrentVersion\Uninstall\Clipsel"
@@ -39,6 +42,7 @@ VIAddVersionKey LegalCopyright "GPL-3.0"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(BLEIBT)"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "German"
@@ -46,10 +50,16 @@ VIAddVersionKey LegalCopyright "GPL-3.0"
 
 LangString LAEUFT ${LANG_GERMAN} "Clipsel läuft noch, vielleicht speichert es gerade eine Aufnahme. Warte einen Moment und versuche es dann noch einmal. Hilft das nicht, beende Clipsel in den Einstellungen."
 LangString LAEUFT ${LANG_ENGLISH} "Clipsel is still running and may be saving a recording. Wait a moment, then try again. If that doesn’t help, quit Clipsel in its settings."
+LangString BESETZT ${LANG_GERMAN} "Diese Datei ist noch in Benutzung:$\r$\n$0$\r$\n$\r$\nSchließe das Programm, das sie offen hat, und versuche es dann noch einmal. Bisher ist nichts ersetzt."
+LangString BESETZT ${LANG_ENGLISH} "This file is still in use:$\r$\n$0$\r$\n$\r$\nClose the program that has it open, then try again. Nothing has been replaced yet."
+LangString ZU_ALT ${LANG_GERMAN} "Clipsel braucht Windows 10 oder 11 mit 64 Bit. Auf diesem Computer läuft es nicht."
+LangString ZU_ALT ${LANG_ENGLISH} "Clipsel needs 64-bit Windows 10 or 11. It can’t run on this computer."
 LangString DESKTOP ${LANG_GERMAN} "Symbol auf dem Desktop"
 LangString DESKTOP ${LANG_ENGLISH} "Desktop icon"
 LangString MITSTART ${LANG_GERMAN} "Mit Windows starten"
 LangString MITSTART ${LANG_ENGLISH} "Start with Windows"
+LangString BLEIBT ${LANG_GERMAN} "Clipsel wird entfernt. Deine Clips, Einstellungen und Zwischendaten bleiben."
+LangString BLEIBT ${LANG_ENGLISH} "Clipsel will be removed. Your clips, settings and temporary data stay."
 
 ; Bittet ein laufendes Clipsel, sich zu beenden, und wartet, bis eine offene Aufnahme gespeichert ist.
 !macro BEENDE_CLIPSEL un
@@ -123,6 +133,82 @@ FunctionEnd
 !insertmacro LOESCHE ""
 !insertmacro LOESCHE "un."
 
+; Erwartet auf dem Stapel eine Datei oder einen Ordner und legt dafür die erste Datei darin hin, die sich gerade nicht ersetzen lässt, sonst "".
+Function findeBesetzte
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $3 ""
+  System::Call 'kernel32::GetFileAttributesW(w r0) i.r1'
+  ${If} $1 <> -1
+    IntOp $2 $1 & 0x400 ; FILE_ATTRIBUTE_REPARSE_POINT: Was hinter einem Verweis liegt, bleibt ohnehin
+    IntOp $1 $1 & 0x10 ; FILE_ATTRIBUTE_DIRECTORY
+    ${If} $2 <> 0
+    ${ElseIf} $1 = 0
+      ; Schreiben und Löschen (GENERIC_WRITE | DELETE), ohne andere auszusperren. Das scheitert auch bei einem laufenden Programm.
+      System::Call 'kernel32::CreateFileW(w r0, i 0x40010000, i 7, p 0, i 3, i 0, p 0) p.r1 ?e'
+      Pop $2 ; GetLastError
+      ${If} $1 <> -1
+        System::Call 'kernel32::CloseHandle(p r1)'
+      ${ElseIf} $2 = 32 ; ERROR_SHARING_VIOLATION. Ein Schreibschutz etwa stört nicht, den nimmt NSIS weg
+        StrCpy $3 $0
+      ${EndIf}
+    ${Else}
+      FindFirst $1 $2 "$0\*.*"
+      ${DoWhile} $2 != ""
+        ${If} $2 != "."
+        ${AndIf} $2 != ".."
+          Push "$0\$2"
+          Call findeBesetzte
+          Pop $3
+          ${If} $3 != ""
+            ${ExitDo}
+          ${EndIf}
+        ${EndIf}
+        FindNext $1 $2
+      ${Loop}
+      FindClose $1
+    ${EndIf}
+  ${EndIf}
+  StrCpy $0 $3
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
+!macro BESETZT NAME
+  ${If} $0 == ""
+    Push "$INSTDIR\${NAME}"
+    Call findeBesetzte
+    Pop $0
+  ${EndIf}
+!macroend
+
+; Hält jemand eine Datei der alten Fassung fest, bliebe beim Ersetzen von beiden nur die Hälfte. Deshalb sieht das Setup nach, bevor es
+; etwas löscht. Ein Virenscanner oder ein endender Prozess lässt meist gleich wieder los, darum erst nach fünf Sekunden eine Meldung.
+Function warteAufDateien
+  nochmal:
+  ${For} $1 1 20
+    StrCpy $0 ""
+    !insertmacro BESETZT python
+    !insertmacro BESETZT programm
+    !insertmacro BESETZT lizenzen
+    !insertmacro BESETZT LIES-MICH.txt
+    !insertmacro BESETZT "Clipsel starten.cmd"
+    !insertmacro BESETZT Selbsttest.cmd
+    !insertmacro BESETZT Deinstallieren.exe
+    ${If} $0 == ""
+      Return
+    ${EndIf}
+    Sleep 250
+  ${Next}
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BESETZT)" /SD IDCANCEL IDRETRY nochmal
+  SetErrorLevel 2
+  Abort
+FunctionEnd
+
 ; Legt eine Verknüpfung an und gibt ihr die Kennung, unter der auch das Fenster in der Taskleiste steht. Ohne sie wäre ein
 ; angeheftetes Clipsel ein zweites Symbol neben dem laufenden. Scheitert das, bleibt die Verknüpfung ohne Kennung brauchbar.
 !macro VERKNUEPFE DATEI
@@ -184,6 +270,7 @@ FunctionEnd
 Section "Clipsel"
   SectionIn RO
   Call beendeClipsel
+  Call warteAufDateien
   ; Nur die eigenen Unterordner ersetzen, damit keine Reste einer früheren Fassung bleiben
   Call loescheTeile
   SetOutPath "$INSTDIR"
@@ -223,7 +310,25 @@ Section /o "$(MITSTART)"
   DeleteRegValue HKCU "${FREIGABE}" "Clipsel" ; war er im Task-Manager abgeschaltet, gilt jetzt die neue Wahl
 SectionEnd
 
+; Das Setup selbst liefe auch auf 32-Bit-Windows, das mitgelieferte Python (x64) nicht. ARM führt x64 erst ab Windows 11 aus.
+Function pruefeWindows
+  StrCpy $0 1
+  ${IfNot} ${RunningX64}
+  ${OrIfNot} ${AtLeastWin10}
+    StrCpy $0 0
+  ${ElseIf} ${IsNativeARM64}
+  ${AndIfNot} ${AtLeastBuild} 22000
+    StrCpy $0 0
+  ${EndIf}
+  ${If} $0 = 0
+    MessageBox MB_OK|MB_ICONSTOP "$(ZU_ALT)" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
+  Call pruefeWindows
   ReadRegStr $1 HKCU "${DEINSTALLATION}" "InstallLocation"
   ${If} $1 != ""
   ${AndIf} ${FileExists} "$1\Deinstallieren.exe" ; schon installiert, auch nach einem abgebrochenen Setup

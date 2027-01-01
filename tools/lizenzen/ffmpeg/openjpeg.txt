@@ -1,4 +1,4 @@
-[https://github.com/uclouvain/openjpeg.git, Stand 6c4a29b00211, Datei LICENSE]
+[https://github.com/uclouvain/openjpeg.git, Stand 8314119b067c, Datei LICENSE]
 
 /*
  * The copyright in this software is being made available under the 2-clauses 
