@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file:; media-src file:; base-uri 'none'; form-action 'none'">
+<title>Clipsel</title>
+<link rel="stylesheet" href="stil.css">
+<link rel="stylesheet" href="einstellungen.css">
+<link rel="stylesheet" href="bearbeiten.css">
+<link rel="stylesheet" href="umwandeln.css">
+<link rel="stylesheet" href="verbinden.css">
+</head>
+<body>
+<header id="kopf">
+  <nav aria-label="Bereiche">
+    <button class="b q" data-seite="clips" data-t>Clips</button>
+    <button class="b q" data-seite="umwandeln" data-t>Umwandeln</button>
+    <button class="b q" data-seite="einstellungen" data-t>Einstellungen</button>
+  </nav>
+  <div id="kopf-rechts"></div>
+</header>
+<div id="klein" hidden></div>
+<main>
+  <section id="seite-clips" tabindex="-1"></section>
+  <section id="seite-bearbeiten" tabindex="-1" hidden></section>
+  <section id="seite-umwandeln" tabindex="-1" hidden></section>
+  <section id="seite-einstellungen" tabindex="-1" hidden></section>
+</main>
+<div id="toast" role="status"></div>
+<script src="englisch.js"></script>
+<script src="sprache.js"></script>
+<script src="kern.js"></script>
+<script src="klein.js"></script>
+<script src="clipleiste.js"></script>
+<script src="verbinden.js"></script>
+<script src="clips.js"></script>
+<script src="bearbeiten.js"></script>
+<script src="umwandeln.js"></script>
+<script src="einstellungen.js"></script>
+</body>
+</html>

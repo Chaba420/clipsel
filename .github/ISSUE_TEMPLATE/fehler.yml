@@ -1,0 +1,88 @@
+name: Fehler melden / Report a bug
+description: Etwas in Clipsel funktioniert nicht wie erwartet. / Something in Clipsel does not work as expected.
+title: "Fehler: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke, dass du dir die Zeit nimmst. Du kannst auf Deutsch oder Englisch schreiben.
+
+        **Issues sind öffentlich.** Entferne vor dem Absenden alles, was niemand sehen soll, zum Beispiel deinen Namen in Dateipfaden.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Was ist passiert? / What happened?
+      description: Beschreibe auch, was du stattdessen erwartet hast.
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Wie lässt sich der Fehler wiederholen? / Steps to reproduce
+      placeholder: |
+        1. Clipsel starten
+        2. Alt + F9 drücken
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version von Clipsel / Clipsel version
+      description: |
+        Ganz unten in den Einstellungen steht „Angaben kopieren“, hier einfügen.
+        Fehlt der Knopf (ältere Versionen): Unter Windows steht die Version in „LIES-MICH.txt“ im Programmordner, unter Linux in der Zeile `VERSION` in `clipping/__init__.py`.
+        “Copy details” is at the bottom of the settings. In older versions, see “LIES-MICH.txt” (Windows) or `clipping/__init__.py` (Linux).
+      placeholder: 0.13.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Betriebssystem / Operating system
+      options:
+        - Linux mit X11
+        - Linux mit Wayland (wird noch nicht unterstützt)
+        - Windows (selbst gebaut)
+    validations:
+      required: true
+  - type: dropdown
+    id: fassung
+    attributes:
+      label: Wie hast du Clipsel eingerichtet? / How did you install it?
+      options:
+        - .deb-Paket
+        - Aus dem Quelltext / From source
+    validations:
+      required: true
+  - type: input
+    id: oberflaeche
+    attributes:
+      label: Distribution und Oberfläche / Distribution and desktop
+      placeholder: "z. B. Debian 13, Cinnamon"
+  - type: input
+    id: grafik
+    attributes:
+      label: Grafikkarte / Graphics card
+      placeholder: "NVIDIA, AMD oder Intel und das Modell"
+  - type: textarea
+    id: einstellungen
+    attributes:
+      label: Aufnahme-Einstellungen und Spiel / Capture settings and game
+      description: Falls es um die Aufnahme geht, nenne Quelle, Auflösung, Bilder pro Sekunde und das Spiel oder Programm.
+  - type: textarea
+    id: protokoll
+    attributes:
+      label: Protokoll oder Selbsttest-Bericht / Log or self-test report
+      description: |
+        Starte Clipsel im Terminal mit „clipsel“ (aus dem Quelltext: „./start.sh“) und kopiere die Ausgabe hierher. Unter Windows liegt das Protokoll in %LOCALAPPDATA%\clipsel\programm.log.
+        Beides kann Dateipfade mit deinem Namen enthalten. Lies es bitte vorher durch.
+      render: text
+  - type: checkboxes
+    id: geprueft
+    attributes:
+      label: Vor dem Absenden / Before you submit
+      options:
+        - label: Ich habe private Angaben entfernt. / I have removed private information.
+          required: true

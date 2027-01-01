@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Clipsel</title>
+  <rect width="256" height="256" rx="56" fill="#1d2124"/>
+  <!-- der Clip, oben rechts abgeschnitten -->
+  <path d="M66 64h74l64 64v52a20 20 0 0 1-20 20H66a20 20 0 0 1-20-20V84a20 20 0 0 1 20-20z" fill="#ffc04d"/>
+  <!-- der Schnipsel -->
+  <path d="M168 48h32a20 20 0 0 1 20 20v32z" fill="#ff6b57"/>
+  <path d="M100 104.500v61a8 8 0 0 0 12.300 6.700l47-30.500a8 8 0 0 0 0-13.400l-47-30.500a8 8 0 0 0-12.300 6.700z" fill="#1d2124"/>
+</svg>

@@ -1,0 +1,28 @@
+/* Seite „Umwandeln“ */
+#seite-umwandeln h1{margin-bottom:20px}
+.um-spalten{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+.um-links{flex:999 1 420px;min-width:0}
+.um-rechts{flex:1 1 340px;min-width:0;display:flex;flex-direction:column;gap:18px}
+.um-ablage{width:100%;min-height:150px;padding:20px;border-radius:12px;border:2px dashed #50575c;background:#1d2022}
+.um-ablage:hover,.um-ablage.um-darueber{border-color:var(--akzent)}
+.um-ablage.um-darueber{background:#40361f}
+.um-gross,.um-klein{display:block;pointer-events:none}
+.um-gross{font-size:18px;font-weight:600}
+.um-klein{margin-top:4px;color:#b9bdc0}
+.um-liste{margin:14px 0 0;padding:0;list-style:none}
+.um-zeile{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px;padding:8px 0;border-top:1px solid var(--linie)}
+.um-zeile:first-child{border-top:0}
+.um-angaben{flex:1 1 180px;min-width:0}
+.um-name{font-weight:600;overflow-wrap:anywhere}
+.um-notiz{color:var(--leise);font-size:14px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.um-angaben .balken{margin-top:6px}
+.um-unpassend .um-notiz{color:var(--akzent)}
+.um-zeile[data-zustand=fertig] .um-notiz{color:var(--gruen)}
+.um-zeile[data-zustand=fehler] .um-notiz{color:var(--rot)}
+.um-knoepfe{flex:none;display:flex;gap:4px}
+.um-knoepfe .b{padding:0 12px;color:#b9bdc0}
+.um-knoepfe .verweis{color:var(--akzent)}
+.um-satz{margin:8px 0 0;font-size:14px}
+.um-los{width:100%}
+.um-rechts>.um-satz{margin-top:-10px}
+@media (max-width:520px){.um-zeile{flex-wrap:wrap}.um-knoepfe{margin-left:auto}}

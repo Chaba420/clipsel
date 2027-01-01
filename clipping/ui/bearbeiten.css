@@ -1,0 +1,82 @@
+/* Seite „Bearbeiten“ nach dem freigegebenen Entwurf */
+#seite-bearbeiten .spalten{display:flex;gap:28px}
+#seite-bearbeiten .schnitt{flex:999 1 560px;min-width:0;container-type:inline-size}
+/* Knapp gesetzt: Beide Knöpfe zum Speichern passen so ohne Rollen in das 860 hohe Fenster, mit dem das Programm anfängt */
+#seite-bearbeiten .wahlen{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:10px}
+#seite-bearbeiten .wahlen h2{margin-bottom:8px}
+/* Der Rahmen hat das gewählte Seitenverhältnis und passt immer ganz in die Bühne; das Video füllt ihn mittig.
+   Höher als 16:9 wird die Bühne nie, sonst wüchsen nur schwarze Balken. */
+#seite-bearbeiten .vorschaubuehne{--verhaeltnis:1.7778;container-type:size;display:flex;align-items:center;justify-content:center;--hoch:clamp(240px,min(100vh - var(--kopf,73px) - 317px,56.25cqw),520px);height:var(--hoch);border-radius:12px;overflow:hidden;background:#0e1011}
+#seite-bearbeiten video{display:block;width:min(100cqw,calc(100cqh * var(--verhaeltnis)));aspect-ratio:var(--verhaeltnis);object-fit:cover;cursor:pointer}
+/* Das Wasserzeichen liegt über dem Video und lässt jeden Klick durch */
+#seite-bearbeiten .vorschaubuehne{position:relative}
+#seite-bearbeiten .zeichenrahmen{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100cqw,calc(100cqh * var(--verhaeltnis)));aspect-ratio:var(--verhaeltnis);pointer-events:none}
+#seite-bearbeiten .zeichenrahmen img{position:absolute;height:auto}
+/* Quadrat, Hochkant, Klassisch: Das Bild lässt sich ziehen. Um die Zeile mit dem Regler wird die Bühne kleiner, darunter verrutscht nichts */
+#seite-bearbeiten .schiebbar .vorschaubuehne{height:max(240px,var(--hoch) - 54px)}
+#seite-bearbeiten .schiebbar video{cursor:grab}
+#seite-bearbeiten .zieht video{cursor:grabbing}
+#seite-bearbeiten .lage{display:flex;align-items:center;gap:8px;margin-top:10px}
+#seite-bearbeiten .lage label{flex:1;min-width:0;display:flex;align-items:center;gap:16px}
+#seite-bearbeiten .lage span{flex:none}
+#seite-bearbeiten .blende{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:8px}
+#seite-bearbeiten .blende .leise{margin-left:12px;font-size:14px}
+#seite-bearbeiten .stoerung{margin:10px 0 0}
+#seite-bearbeiten .leiste{display:flex;align-items:center;gap:16px;margin-top:14px;-webkit-user-select:none;user-select:none}
+#seite-bearbeiten .spielen{min-width:116px}
+#seite-bearbeiten .bahn{position:relative;flex:1;min-width:0}
+#seite-bearbeiten .spur{position:relative;height:44px;border-radius:8px;background:var(--flaeche);overflow:hidden;cursor:pointer;touch-action:none}
+#seite-bearbeiten .spur:focus-visible{outline:2px solid var(--akzent);outline-offset:2px}
+/* Die Griffe an Anfang und Ende: 16 px zum Fassen, der gelbe Rand der Auswahl (4 px) und 12 px nach außen. So bleiben beide
+   erreichbar, wie dicht sie auch liegen, und am Anschlag ragen sie in den Abstand neben der Leiste. */
+#seite-bearbeiten .griff{position:absolute;z-index:1;top:0;bottom:0;width:16px;border-radius:5px;cursor:ew-resize;touch-action:none}
+#seite-bearbeiten .griff.anfang{margin-left:-12px}
+#seite-bearbeiten .griff.ende{margin-left:-4px}
+#seite-bearbeiten .griff:focus-visible{outline:2px solid var(--akzent);outline-offset:1px}
+#seite-bearbeiten .auswahl{position:absolute;top:0;bottom:0;background:#5c4a22;border-left:4px solid var(--akzent);border-right:4px solid var(--akzent)}
+/* Mit Bildern: außerhalb der Auswahl abgedunkelt, innen unverändert; der dunkle Saum hält den Zeiger auch auf hellem Bild sichtbar. */
+#seite-bearbeiten .streifen{position:absolute;inset:0;display:flex}
+#seite-bearbeiten .streifen canvas{flex:1 1 0;min-width:0;height:100%;object-fit:cover}
+#seite-bearbeiten .mit-bildern .auswahl{background:none;border-top:2px solid var(--akzent);border-bottom:2px solid var(--akzent);box-shadow:0 0 0 9999px #0e1011b3,inset 0 0 0 1px #0e1011}
+/* Mehrere Stücke: Lücken trennen sie, das entfernte ist durchgestrichen, das unter dem Zeiger hell umrandet */
+#seite-bearbeiten .stueck{position:absolute;top:0;bottom:0;border:solid #0e1011;border-width:0 1px;pointer-events:none}
+#seite-bearbeiten .stueck.weg{background:repeating-linear-gradient(135deg,#ff6b5759 0 2px,#0000 2px 9px),#0e1011d9}
+#seite-bearbeiten .stueck.hier::after{content:"";position:absolute;inset:2px 1px;border:2px solid #fff;border-radius:5px}
+#seite-bearbeiten .zeiger{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px #0e1011}
+#seite-bearbeiten .auswahldauer{min-width:72px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+#seite-bearbeiten .grenzen{display:flex;justify-content:space-between;gap:24px;margin-top:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#seite-bearbeiten .grenzen div{display:flex;align-items:center;gap:12px}
+#seite-bearbeiten .werkzeuge{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+#seite-bearbeiten .standbild{margin-left:auto}
+#seite-bearbeiten .lautschild{display:block;font-size:16px;font-weight:600}
+#seite-bearbeiten .lautschild .regler{margin-top:8px}
+/* Computerton und Mikrofon: Text und Regler nebeneinander, damit zwei kaum höher sind als einer */
+#seite-bearbeiten .einzeln{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+#seite-bearbeiten .einzeln span{flex:0 0 164px}
+#seite-bearbeiten .einzeln .regler{flex:1;min-width:0;margin-top:0}
+#seite-bearbeiten .einzeln + .einzeln{margin-top:4px}
+#seite-bearbeiten .regler:disabled{opacity:.45}
+#seite-bearbeiten .grund{margin:6px 0 0;font-size:14px}
+#seite-bearbeiten .anderes{padding:0;margin-top:4px;min-height:44px}
+/* Speichern klebt unten im Fenster. Rand und Abstand heben sich auf, es steht also wie ohne das da. */
+#seite-bearbeiten .speichern{position:sticky;z-index:2;bottom:0;margin-block:-8px;padding-block:8px;background:var(--grund)}
+/* Was den Fokus bekommt, rollt über die Knöpfe; diese selbst sind immer zu sehen, für sie rollt nichts */
+html:has(#seite-bearbeiten:not([hidden])){scroll-padding-bottom:var(--speichern,110px)}
+#seite-bearbeiten .speichern, #seite-bearbeiten .speichern *{scroll-margin-bottom:calc(-1 * var(--speichern,110px))}
+/* Über dem Hinweis „Klein kopieren“ (stil.css) */
+body:has(#klein:not([hidden])) #seite-bearbeiten .speichern{bottom:calc(var(--klein,76px) + 28px)}
+html:has(#klein:not([hidden])):has(#seite-bearbeiten:not([hidden])){scroll-padding-bottom:calc(var(--klein,76px) + 32px + var(--speichern,110px))}
+/* Untereinander: Ohne eigenen Kasten für die rechte Spalte klebt Speichern von Anfang an, nicht erst, wenn man dort angekommen ist */
+@media (max-width:959px){
+  #seite-bearbeiten .spalten{flex-direction:column;gap:14px}
+  #seite-bearbeiten .schnitt{flex:none;margin-bottom:14px}
+  #seite-bearbeiten .wahlen{display:contents}
+  #seite-bearbeiten .speichern{box-shadow:0 -1px var(--linie)}
+}
+#seite-bearbeiten .speichern .knopfreihe{margin:0}
+#seite-bearbeiten .speichern .knopfreihe .b{flex:1 1 auto}
+#seite-bearbeiten .lauf{margin-top:14px}
+#seite-bearbeiten .meldezeile{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-top:8px}
+#seite-bearbeiten .meldung{min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#seite-bearbeiten [data-art=fehler] .meldung{color:var(--rot)}
+#seite-bearbeiten [data-art=fertig] .meldung{color:var(--gruen)}

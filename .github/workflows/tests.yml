@@ -1,0 +1,118 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, clipsel]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pakete
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 python3-xlib ffmpeg \
+            gstreamer1.0-plugins-good gstreamer1.0-libav libgtk-3-bin xvfb xauth dbus-daemon make
+      # Chrome und Node.js bringt das Abbild mit. PyGObject gibt es nur für das Python von Ubuntu, darum kein setup-python.
+      - name: make check
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- make check PYTHON=/usr/bin/python3
+
+  # Ubuntu oben bringt FFmpeg 8 mit. Debian 13 und LMDE 7 haben 7.1, das sich an manchen Stellen anders verhält.
+  debian:
+    name: Debian 13
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+      options: --shm-size=1g  # die üblichen 64 MB sind Chromium zu wenig
+    timeout-minutes: 25
+    steps:
+      # Vor dem Auschecken: Ohne Git lädt „checkout“ nur ein Archiv. Node.js und die Schrift bringt das Abbild nicht mit.
+      - name: Pakete
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git make nodejs ffmpeg chromium fonts-dejavu-core pulseaudio \
+            python3 python3-gi python3-gi-cairo python3-xlib gir1.2-gtk-3.0 gir1.2-webkit2-4.1 libgtk-3-bin \
+            gstreamer1.0-plugins-good gstreamer1.0-libav xvfb xauth dbus-daemon
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Als normaler Nutzer: root darf überall schreiben, dann fielen Tests zu Dateirechten aus. Den Sandkasten von Chromium
+      # lässt Docker nicht zu.
+      - name: make check
+        env:
+          LANG: C.UTF-8
+        run: |
+          echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"' > /etc/chromium.d/ohne-sandkasten
+          useradd --create-home pruefer
+          chown -R pruefer: .
+          runuser -u pruefer -- env HOME=/home/pruefer xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- make check
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+          architecture: x64
+      # FFmpeg in derselben Fassung wie in tools/fremde_teile.py, hier aber aus imageio-ffmpeg; WebView2 samt Prüfsumme wie dort
+      - name: FFmpeg und WebView2.h
+        env:
+          ABLAGE: ${{ runner.temp }}\bausteine
+        run: |
+          mkdir -p "$ABLAGE/ffmpeg"
+          cd "$ABLAGE"
+          echo "imageio-ffmpeg==0.8.2 --hash=sha256:c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7" > rad.txt
+          python -m pip install --disable-pip-version-check --no-deps --only-binary :all: --require-hashes --target rad -r rad.txt
+          cp rad/imageio_ffmpeg/binaries/ffmpeg-win-*.exe ffmpeg/ffmpeg.exe
+          curl -fsSL --retry 3 -o wv.nupkg https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg
+          echo "a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b *wv.nupkg" | sha256sum -c -
+          python -m zipfile -e wv.nupkg webview2
+          echo "$ABLAGE\\ffmpeg" >> "$GITHUB_PATH"
+          echo "CLIPSEL_WEBVIEW2_H=$ABLAGE\\webview2\\build\\native\\include\\WebView2.h" >> "$GITHUB_ENV"
+          echo "CLIPSEL_WEBVIEW2_LOADER=$ABLAGE\\webview2\\build\\native\\x64\\WebView2Loader.dll" >> "$GITHUB_ENV"
+      # Tests für Grafikkarte, Tonausgabe und WebView2-Laufzeit überspringen sich, wenn etwas davon fehlt: siehe „skipped“.
+      - name: Tests
+        env:
+          PYTHONUTF8: "1"
+          TEMP: ${{ runner.temp }}  # der übliche Ordner hat hier einen Kurznamen (RUNNER~1)
+          TMP: ${{ runner.temp }}
+        run: |
+          ffmpeg -version | sed -n 1p
+          # Einzeln und mit Zeitgrenze: Ein hängender Test soll nicht verdecken, was die anderen sagen.
+          fehler=""
+          for datei in tests/test_windows_*.py \
+              tests/test_{aufnahme,bibliothek,bild,bildfolge,einstellungen,fensterlage,grundlagen,info,kleinkopie,lange_aufnahme,laufwerk,motor,paket}.py \
+              tests/test_{marke,programmname,protokoll,pruefliste,reste,seite,seite_einstellungen,seite_umwandeln,selbsttest,signalton,speicherplatz,sprache}.py \
+              tests/test_{sterne,testlauf,ton,tonrechnen,tonspuren,tonvorsprung,umwandler,update,verbinden,verwalten,vollbild,wasserzeichen,zweittaste}.py; do
+            echo "::group::$datei"
+            timeout -k 5 400 python -X faulthandler -m unittest -v "$datei" || fehler="$fehler $datei"
+            echo "::endgroup::"
+          done
+          [ -z "$fehler" ] || { echo "Gescheitert:$fehler"; exit 1; }
+      # Ohne Grafikkarte und Tongerät fällt manches durch. Der Bericht zeigt, was unter echtem Windows sonst auffällt.
+      - name: Selbsttest
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          PYTHONUTF8: "1"
+        run: python tools/windows_selbsttest.py --ohne-anzeige

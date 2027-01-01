@@ -1,0 +1,154 @@
+/* Farben und Grundbausteine des freigegebenen Entwurfs */
+:root{color-scheme:dark;--grund:#17191b;--flaeche:#24282b;--linie:#2b2f32;--rand:#3a3f43;--text:#eceae5;--leise:#a5aaad;--akzent:#ffc04d;--akzent-text:#1b1608;--rot:#ff6b57;--gruen:#7ccf95}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+/* --kopf ist die gemessene Höhe der Kopfzeile (kern.js): Was ins Bild rollt oder den Fokus bekommt, bleibt darunter */
+html{scroll-padding-top:calc(var(--kopf,73px) + 12px)}
+body{margin:0;min-height:100vh;background:var(--grund);color:var(--text);font:15px/1.45 Ubuntu,system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.55}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--akzent);outline-offset:2px}
+main [tabindex="-1"]{outline:none}  /* ganze Bereiche nehmen den Fokus nur auf, wenn er sonst verloren wäre */
+.b{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--rand);background:var(--flaeche);font-weight:600;white-space:nowrap}
+.b:hover:enabled{background:#2e3337}
+.p{background:var(--akzent);border-color:var(--akzent);color:var(--akzent-text)}
+.p:hover:enabled{background:#ffd07a}
+.q{border-color:transparent;background:transparent}
+.sel{min-height:44px;min-width:170px;padding:0 36px 0 14px;text-overflow:ellipsis;-webkit-appearance:none;appearance:none;color-scheme:dark;border-radius:10px;border:1px solid #6b7277;background-color:var(--flaeche);background-image:linear-gradient(45deg,transparent 50%,var(--leise) 50%),linear-gradient(135deg,var(--leise) 50%,transparent 50%);background-position:right 19px center,right 13px center;background-size:6px 6px;background-repeat:no-repeat}
+#kopf{position:sticky;top:0;z-index:3;background:var(--grund);display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:14px 28px;border-bottom:1px solid var(--linie)}
+nav{display:flex;gap:4px}
+nav .b{color:#b9bdc0}
+nav .b[aria-current=page]{background:#2b3034;color:#fff}
+#kopf-rechts{flex:1 1 auto;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:10px 12px}
+/* Im sehr niedrigen Fenster braucht der Inhalt den Platz */
+@media (max-height:480px),(max-width:640px) and (max-height:640px){#kopf{position:static}html{scroll-padding-top:12px}}
+main{max-width:1360px;margin:0 auto;padding:28px}
+h1{margin:0;font-size:26px;letter-spacing:-.01em}
+#toast{position:fixed;z-index:6;left:50%;top:calc(var(--kopf,73px) + 11px);transform:translateX(-50%);padding:12px 18px;border-radius:10px;background:var(--text);color:var(--grund);font-weight:600;opacity:0;pointer-events:none;transition:opacity .15s}
+#toast.an{opacity:1}
+@media (prefers-reduced-motion:reduce){*,::before,::after{transition:none!important}}
+
+/* Auswahlknöpfe und Regler (Bearbeiten, Umwandeln) */
+.wahl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wahl.zwei{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wahl.vier{grid-template-columns:repeat(4,minmax(0,1fr))}
+.wahl .b{padding:0 8px}
+.wahl.vier .b{padding:0 4px}
+.wahl .b[aria-pressed=true]{border-color:var(--akzent);background:#40361f}
+.regler{width:100%;height:28px;margin:0;accent-color:var(--akzent)}
+h2{margin:0 0 10px;font-size:16px}
+.balken{height:6px;border-radius:3px;background:var(--rand);overflow:hidden}
+.balken>span{display:block;height:100%;width:100%;background:var(--akzent);transform-origin:left}
+
+/* Kopfzeile: Zustand */
+#zustand{display:inline-flex;align-items:center;gap:9px;max-width:340px;margin-right:6px;color:#b9bdc0}
+.punkt{flex:none;width:9px;height:9px;border-radius:50%;background:var(--leise)}
+[data-art=laeuft] .punkt{background:var(--gruen)}
+[data-art=wartet] .punkt,[data-art=stockt] .punkt{background:var(--akzent)}
+[data-art=fehler] .punkt,[data-art=aufnahme] .punkt{background:var(--rot)}
+.uhr{font-variant-numeric:tabular-nums}
+.uhr:empty{display:none}
+/* Im schmalen Fenster steht der Zustand neben den Bereichen, sonst schöbe ein langer Satz „Letzte 30 s speichern“ in eine dritte Zeile */
+@media (max-width:980px){#zustand{font-size:14px}}
+@media (min-width:600px) and (max-width:980px){#kopf{justify-content:flex-end;column-gap:12px}#kopf-rechts{display:contents}#zustand{flex:1 1 calc(100% - 380px);max-width:none;justify-content:flex-end;margin:0}}
+@media (max-width:680px){#kopf{padding-inline:14px;column-gap:8px}#kopf-rechts button{padding-inline:10px;font-size:14px}}
+/* Bis hier schöbe eine breite Schrift (DejaVu) die Knöpfe sonst in eine zweite Zeile, und „Speichern“ läge beim Bearbeiten über den Wahlen */
+@media (min-width:981px) and (max-width:1180px){#kopf{column-gap:12px}#kopf .b{padding-inline:12px}#zustand{margin:0}}
+/* Übersicht */
+.titelzeile{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-bottom:20px}
+.titelzeile .anzahl{flex:1 1 0;min-width:140px;padding-top:6px;font-variant-numeric:tabular-nums}
+@media (max-width:980px){.titelzeile .hinweis{order:1;flex-basis:100%}}  /* sonst rutschte „Ordner öffnen“ allein in die nächste Zeile */
+.clipleiste{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
+.suche{flex:1 1 220px;max-width:420px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #6b7277;background:var(--flaeche)}
+.suche::placeholder{color:var(--leise);opacity:1}
+.clipleiste .b:last-child{margin-left:auto}
+.filter.unnuetz{visibility:hidden}
+.b.filter[aria-pressed=true]{border-color:var(--akzent);background:#40361f}
+.leise{color:var(--leise)}
+.leer{margin:48px 0;text-align:center;font-size:17px}
+/* Nur beim allerersten Start */
+.willkommen{max-width:640px;margin:40px auto}
+.willkommen h2{font-size:22px}
+.willkommen>p{margin:0 0 18px}
+.willkommen dl{margin:0}
+.willkommen dl>div{display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:4px 20px;padding:14px 0;border-top:1px solid var(--linie)}
+.willkommen dt{font-weight:600}
+.willkommen dd{margin:0;color:#b9bdc0;overflow-wrap:anywhere}
+.raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:26px 22px}
+.karte{position:relative;min-width:0}
+/* Karten außerhalb des Fensters kosten so keine Rechenzeit; der Rand lässt Platz für Fokusring und Umbenennen-Hinweis */
+@supports (overflow-clip-margin:24px){.karte{content-visibility:auto;contain-intrinsic-size:auto 270px auto 250px;overflow-clip-margin:24px}}
+.vorschau{display:block;position:relative;width:100%;aspect-ratio:16/9;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--flaeche)}
+.vorschau img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.dauer{position:absolute;right:10px;bottom:10px;padding:2px 8px;border-radius:6px;background:#111314;color:#fff;font-size:13px;font-weight:600}
+/* Stern: gesetzt immer zu sehen, sonst nur unter der Maus oder mit Tastaturfokus; ohne Maus immer */
+.stern{position:absolute;z-index:1;right:4px;top:4px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:none;opacity:0}
+.karte:hover .stern,.stern:focus-visible,.stern[aria-pressed=true]{opacity:1}
+@media (hover:none){.stern{opacity:1}}
+.waehlt .stern[aria-pressed=false]{opacity:0}
+.stern svg{width:32px;height:32px;padding:6px;border-radius:50%;background:#111314b3;fill:none;stroke:#fff;stroke-width:2;stroke-linejoin:round}
+.stern:hover svg{background:#111314}
+.stern[aria-pressed=true] svg{fill:var(--akzent);stroke:var(--akzent)}
+/* Name über die volle Breite, darunter Zeitpunkt und Größe neben den Knöpfen; feste Zeilen, damit alle Karten gleich hoch sind */
+.unterzeile{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:22px 44px;align-items:center;margin-top:8px}
+.angaben{display:contents}
+.name{grid-column:1/-1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Gekürzt wird nur das Datum, die Größe bleibt lesbar */
+.wann{grid-row:2;grid-column:1;display:flex;min-width:0;color:var(--leise);font-size:14px;white-space:nowrap}
+.wann>:first-child{overflow:hidden;text-overflow:ellipsis}
+.wann>:last-child{flex:none;white-space:pre}
+/* Was man anklicken kann und keinen Kasten hat, ist gelb */
+.verweis{color:var(--akzent);padding:0 12px}
+.verweis:hover:enabled{color:#ffd07a}
+.titelzeile .verweis{padding:0;text-align:left}  /* die belegte Taste: im schmalen Fenster in eigener Zeile und dort links */
+/* Verwalten: Menü „Mehr“, Umbenennen, Rückfrage */
+.unterzeile .verweis{grid-row:2;grid-column:2;padding:0 8px}
+.punkte{flex:none;grid-row:2;grid-column:3;width:44px;padding:0;margin:0 -12px 0 -8px}
+.punkte::before{content:"";display:block;width:18px;height:4px;margin:auto;background:radial-gradient(circle,var(--leise) 1.8px,transparent 2.2px) 0 0/6px 4px}
+.menue{position:fixed;z-index:5;display:flex;flex-direction:column;min-width:190px;padding:6px;border:1px solid var(--rand);border-radius:12px;background:var(--flaeche);box-shadow:0 8px 24px #0008}
+.menue .b{text-align:left;font-weight:400}
+.benennt .name,.benennt .wann,.benennt .unterzeile>.b,.benennt>h1{display:none}
+.umbenennen{position:relative;flex:1;min-width:0}
+.benennt .angaben>.umbenennen{grid-column:1/-1;grid-row:1/span 2;align-self:start}
+.umbenennen input{display:block;width:100%;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--rand);background:var(--flaeche);font-weight:600}
+.umbenennen input:read-only{opacity:.55}
+.umbenennen span{position:absolute;left:0;top:100%;margin-top:6px;font-size:13px;line-height:1;white-space:nowrap}
+.abspielkopf .umbenennen{max-width:560px}
+.abspielkopf.benennt{margin-bottom:28px}
+.frage{width:min(420px,calc(100vw - 32px));padding:22px;border:1px solid var(--rand);border-radius:12px;background:var(--flaeche);color:var(--text)}
+.frage::backdrop{background:#0009}
+.frage p{margin:0 0 20px;overflow-wrap:anywhere}
+.frage .knopfreihe{margin:0}
+/* Mehrere auswählen: Haken auf den Karten, Aktionen unten im Fenster, damit beim Anklicken nichts verrutscht */
+.wahlleiste{position:fixed;z-index:4;left:50%;bottom:20px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 32px);padding:8px;border:1px solid var(--rand);border-radius:14px;background:var(--flaeche);box-shadow:0 8px 24px #0008}
+.wahlleiste .b:not(.p):not(.q){background:#2e3337}
+@media (max-width:980px){.wahlleiste{gap:4px}.wahlleiste .b{padding:0 10px}}  /* sonst fiele „Fertig“ allein in eine zweite Zeile */
+@media (max-width:880px){.zaehler{flex-basis:100%;text-align:center}.wahlleiste .b{padding:0 8px;font-size:14px}}  /* dann reicht auch das nicht: Die Zahl steht für sich, die Knöpfe zusammen, mit DejaVu nur etwas kleiner */
+.zaehler{padding:0 6px 0 12px;font-weight:600;font-variant-numeric:tabular-nums}
+.waehlt{padding-bottom:calc(var(--wahlleiste,62px) + 28px);user-select:none;-webkit-user-select:none}
+.waehlt .karte{cursor:pointer}
+.waehlt .vorschau{scroll-margin-bottom:calc(var(--wahlleiste,62px) + 38px)}  /* mit Tab nicht unter die Leiste rollen */
+.waehlt .unterzeile>.b{visibility:hidden}
+.waehlt .vorschau::before{content:"";position:absolute;z-index:1;left:10px;top:10px;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#111314b3;font-size:16px;font-weight:700;line-height:22px;color:var(--akzent-text)}
+.waehlt .gewaehlt .vorschau::before{content:"✓";content:"✓" / "";border-color:var(--akzent);background:var(--akzent)}
+.waehlt .gewaehlt .vorschau::after{content:"";position:absolute;inset:0;border:3px solid var(--akzent);border-radius:12px}
+/* „Klein kopieren“: schwebt unten, damit auf keiner Seite etwas verrutscht (--klein ist die in klein.js gemessene Höhe); während einer Auswahl über deren Leiste */
+#klein{position:fixed;z-index:4;left:50%;bottom:20px;transform:translateX(-50%);width:min(620px,calc(100vw - 32px));padding:8px 8px 8px 16px;border:1px solid var(--rand);border-radius:14px;background:var(--flaeche);box-shadow:0 8px 24px #0008}
+#klein .balken{margin:4px 8px 4px 0}
+#klein .b:not(.p):not(.q){background:#2e3337}
+.kleinzeile{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.kleinzeile .meldung{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.kleinzeile .leise{font-variant-numeric:tabular-nums}
+#klein[data-art=fehler] .meldung{color:var(--rot)}
+html:has(#klein:not([hidden])){scroll-padding-bottom:calc(var(--klein,76px) + 32px)}
+body:has(#klein:not([hidden])) main{padding-bottom:calc(var(--klein,76px) + 44px)}
+body:has(#klein:not([hidden])) .buehne{height:calc(100vh - 198px - var(--kopf,73px) - var(--klein,76px) - var(--meldung))}
+body:has(.wahlleiste:not([hidden])) #klein{bottom:calc(var(--wahlleiste,62px) + 28px)}
+/* Abspielen */
+.abspielkopf{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:18px}
+.abspielkopf h1{flex:1 1 0;min-width:0;font-size:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}  /* sonst schöbe ein langer Name die Knöpfe aus dem Bild */
+.abspielkopf .verweis{margin-left:-12px}
+.buehne{--meldung:0px;display:block;width:100%;height:calc(100vh - 182px - var(--kopf,73px) - var(--meldung));min-height:240px;border-radius:12px;background:#0e1011}
+.buehne:has(+ p:not([hidden])){--meldung:75px}  /* Platz für den Satz, dass sich der Clip nicht abspielen lässt */
+.knopfreihe{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
