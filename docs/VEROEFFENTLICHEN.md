@@ -13,7 +13,7 @@ Checkliste für die Linux-Beta und jede spätere Version. `X.Y.Z` ist die neue V
 
 - [ ] Version in `clipping/__init__.py` auf `X.Y.Z` setzen.
 - [ ] In `CHANGELOG.md` aus „Noch ohne Version“ die Überschrift `## X.Y.Z (JJJJ-MM-TT)` machen.
-- [ ] Dateiname des Pakets in `README.md` und `README.en.md` und die Beispielversion in `.github/ISSUE_TEMPLATE/fehler.yml` nachziehen.
+- [ ] Dateiname des Pakets und die direkten Links darauf (gelber Knopf, Schritt 1 beim Installieren) in `README.md` und `README.en.md` und die Beispielversion in `.github/ISSUE_TEMPLATE/fehler.yml` nachziehen.
 - [ ] Bilder in `bilder/` zeigen die jetzige Oberfläche. Kopfbild, Vorschaubild (`teilen.png`, für „Social preview“ in den Einstellungen des Repositorys) und Knöpfe zeichnet `bilder/quelle/zeichne.sh`.
 - [ ] Die Angabe zur Grenze von Discord in der README stimmt noch.
 - [ ] `make check` läuft ohne Fehler, übersprungene Tests ansehen.
@@ -47,7 +47,7 @@ Mit genau der Datei, die hochgeladen wird, in einer X11-Sitzung.
 
 Der Tag heißt `vX.Y.Z`, ihn liest die Suche nach Updates. Eine Beta trägt „Beta“ im Titel, wird aber **nicht** als Vorabversion (`--prerelease`) oder Entwurf (`--draft`) veröffentlicht: Beide zeigt GitHub nicht als neueste Version.
 
-Den Text in `NOTIZEN.md` schreiben: was Clipsel ist, Installation, Grenzen, Prüfsumme.
+Den Text in `NOTIZEN.md` schreiben: ganz oben der direkte Link auf das Paket, dann was Clipsel ist, Installation, Grenzen, Prüfsumme.
 
 ```sh
 git tag -a vX.Y.Z -m "Clipsel X.Y.Z"

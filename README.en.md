@@ -6,7 +6,7 @@
 
 No account, no ads, no uploads. Your clips stay on your PC.
 
-<a href="https://github.com/Chaba420/clipsel/releases/latest"><img src="bilder/laden-en.png" alt="Download for Linux" width="220"></a>
+<a href="https://github.com/Chaba420/clipsel/releases/download/v0.13.1/clipsel_0.13.1_all.deb"><img src="bilder/laden-en.png" alt="Download for Linux" width="220"></a>
 
 Beta for Debian, Ubuntu and related systems with X11<br>
 <a href="#install">How to install it</a> &nbsp;&nbsp; <a href="README.md">Auf Deutsch lesen</a>
@@ -114,7 +114,7 @@ Clipsel is a **beta**: it works, but has not been tried on many computers yet.
 
 You need Linux with an **X11** session. Wayland is not supported yet. `echo $XDG_SESSION_TYPE` in a terminal must print `x11`. Ubuntu 25.10 and later no longer offer an X11 session with GNOME, so Clipsel does not run there.
 
-1. Download `clipsel_0.13.1_all.deb` from the [download page](https://github.com/Chaba420/clipsel/releases/latest).
+1. Download [clipsel_0.13.1_all.deb](https://github.com/Chaba420/clipsel/releases/download/v0.13.1/clipsel_0.13.1_all.deb). All versions are on the [download page](https://github.com/Chaba420/clipsel/releases/latest).
 2. Open a terminal in the folder with the file and run:
 
    ```sh
